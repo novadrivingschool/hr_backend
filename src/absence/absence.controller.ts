@@ -20,7 +20,7 @@ export class AbsenceController {
 
     /**
      * Registra una absence. Sin aprobación: nace 'Registered' y dispara
-     * los correos y el evento de Outage en el master schedule.
+     * los correos y el evento de Absence en el master schedule.
      */
     @Post()
     create(@Body() createDto: CreateAbsenceDto): Promise<Absence> {
@@ -60,7 +60,7 @@ export class AbsenceController {
         return this.absenceService.update(id, updateDto);
     }
 
-    /** Cancela la absence y borra sus eventos de Outage. */
+    /** Cancela la absence y borra sus eventos de Absence. */
     @Patch(':id/cancel')
     cancel(
         @Param('id', ParseUUIDPipe) id: string,
@@ -69,7 +69,7 @@ export class AbsenceController {
         return this.absenceService.cancel(id, dto);
     }
 
-    /** Reintenta escribir el evento de Outage cuando falló el alta. */
+    /** Reintenta escribir el evento de Absence cuando falló el alta. */
     @Patch(':id/retry-event')
     retryEvent(@Param('id', ParseUUIDPipe) id: string): Promise<Absence> {
         return this.absenceService.retryScheduleEvent(id);

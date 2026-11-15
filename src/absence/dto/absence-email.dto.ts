@@ -26,10 +26,10 @@ export interface AbsenceSavedDto {
     // Hours
     hourDate?: string | null;
     startTime?: string | null;
-    /** null = outage abierto ('No Internet' / 'Power Outage' sin hora de fin). */
+    /** null solo en registros históricos (absence abierta): hoy el fin es obligatorio. */
     endTime?: string | null;
 
-    /** Razón de la absence — uno de OUTAGE_REASONS. */
+    /** Razón de la absence — uno de ABSENCE_REASONS. */
     requestType: string;
 
     comments?: string | null;

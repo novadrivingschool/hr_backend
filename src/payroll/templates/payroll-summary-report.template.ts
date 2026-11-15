@@ -18,7 +18,7 @@ export function buildSummaryEmployeeHtml(emp: any): string {
   const fmtMoney = (value: any): string => `$${num(value).toFixed(2)}`;
   const fmtHours = (value: any): string => `${num(value).toFixed(2)} hrs`;
   const fmtMoneyMaybe = (value: any): string => (hasValue(value) ? fmtMoney(value) : '—');
-  // Horas decimales -> "Xh Ym" (Time Off / Outage). Redondea a minutos enteros.
+  // Horas decimales -> "Xh Ym" (Time Off / Absence). Redondea a minutos enteros.
   const fmtHm = (value: any): string => {
     const totalMin = Math.round(Math.abs(num(value)) * 60);
     return `${Math.floor(totalMin / 60)}h ${String(totalMin % 60).padStart(2, '0')}m`;
@@ -47,7 +47,7 @@ export function buildSummaryEmployeeHtml(emp: any): string {
       ? '<span class="tag tag-warning">No Rate</span>'
       : `<span class="tag tag-office">${fmtMoney(d?.rate_period?.rate)}</span>`;
 
-  // Time Off / Outage: el monto se calcula con el valor POR HORA (rate del período
+  // Time Off / Absence: el monto se calcula con el valor POR HORA (rate del período
   // / hrs autorizadas; directo si es Hourly), no con el rate del período.
   const rateHourTag = (d: any) =>
     d?.has_rate === false
@@ -316,7 +316,7 @@ export function buildSummaryEmployeeHtml(emp: any): string {
                 <span class="hours-chip__value">${num(totals?.authorized_hours?.lunch_hours).toFixed(2)}</span>
               </div>
               <div class="hours-chip hours-chip--outage">
-                <span class="hours-chip__label">Outage Hrs</span>
+                <span class="hours-chip__label">Absence Hrs</span>
                 <span class="hours-chip__value">&minus;${num(totals?.authorized_hours?.outage_hours).toFixed(2)}</span>
               </div>
               <div class="hours-chip hours-chip--tcw">
@@ -378,7 +378,7 @@ export function buildSummaryEmployeeHtml(emp: any): string {
                 <tr>
                   <td>Advanced Amount</td>
                   <td class="text-right ${moneyClass(totals?.advanced_amount, 'red')}">${fmtMoney(totals?.advanced_amount)}</td>
-                  <td>Outage Amount</td>
+                  <td>Absence Amount</td>
                   <td class="text-right ${moneyClass(totals?.outage_amount, 'red')}">${fmtMoney(totals?.outage_amount)}</td>
                 </tr>
                 <tr>
@@ -536,7 +536,7 @@ export function buildSummaryEmployeeHtml(emp: any): string {
           <!-- OUTAGE -->
           ${outageDetails.length ? `
             <div class="box box-orange mt-12">
-              <div class="box-title">⚡ Outage</div>
+              <div class="box-title">🚫 Absence</div>
               <div class="box-subtitle">${esc(emp?.outage?.total_requests ?? 0)} events · ${fmtHm(emp?.outage?.total_hours)}</div>
               <table>
                 <thead><tr><th>Date</th><th>Reason</th><th>Rate</th><th>Start</th><th>End</th><th class="text-right">Hrs</th><th class="text-right">Amount</th></tr></thead>

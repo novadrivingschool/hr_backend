@@ -27,8 +27,8 @@ export class Absence {
     startTime: string | null;
 
     /**
-     * Nullable a propósito: con 'No Internet' o 'Power Outage' el empleado puede
-     * registrar la absence sin saber a qué hora termina (outage abierto).
+     * Nullable solo por registros históricos (absences abiertas): hoy el endTime
+     * es obligatorio.
      */
     @Column({ type: 'time', nullable: true })
     endTime: string | null;
@@ -41,7 +41,7 @@ export class Absence {
     endDate: string | null;
 
     /**
-     * Razón de la absence. Toma valores de OUTAGE_REASONS:
+     * Razón de la absence. Toma valores de ABSENCE_REASONS:
      * 'No Internet' | 'Power Outage' | 'Illness' |
      * 'Medical Emergency' | 'Family Emergency'.
      * Se guarda como varchar (no enum de PG) para espejar schedule_event.reason,
@@ -92,8 +92,8 @@ export class Absence {
 
     // ── Pago / recuperación ──────────────────────────────────────────────────────
     /**
-     * Una absence no se paga. La columna existe para paridad con TOR y para que
-     * el evento de Outage tenga qué escribir en schedule_event.is_paid.
+     * Una absence no se paga. La columna existe solo por paridad con TOR; el
+     * evento Absence del master schedule no lleva is_paid.
      * No se expone en el formulario.
      */
     @Column({ type: 'boolean', default: false })

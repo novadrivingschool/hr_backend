@@ -32,6 +32,8 @@ interface ResolveResult {
   employee_number: string | null;
   full_name: string | null;
   address: string | null;
+  /** Solo cuando no resolvió: motivo legible para el reporte de omitidos. */
+  reason?: string | null;
 }
 
 @Controller('danubenet-history')
@@ -74,7 +76,7 @@ export class DanubenetHistoryController {
       date: item?.date ?? null,
       employee_number:
         item?.name && item?.date
-          ? this.service.resolveEmployeeNumber(index, item.name, item.date)
+          ? this.service.resolveEmployeeNumber(index, item.name, item.date, { allowInitialMatch: true })
           : null,
     }));
 
@@ -90,12 +92,27 @@ export class DanubenetHistoryController {
 
     const results: ResolveResult[] = resolved.map((r) => {
       const emp = r.employee_number ? employeeByNumber.get(r.employee_number) : undefined;
+      let reason: string | null = null;
+      if (!r.employee_number) {
+        reason = r.name && r.date
+          ? this.service.diagnose(index, r.name, r.date, { allowInitialMatch: true })
+          : 'Missing name or date';
+      } else if (!emp) {
+        reason = `Resolved to employee ${r.employee_number} in danubenet_history, but that employee was not found in HR`;
+      }
+      if (reason) {
+        this.logger.warn(`[resolve-batch] UNRESOLVED name="${r.name}" date=${r.date} -> ${reason}`);
+      }
       return {
         ...r,
         full_name: emp ? `${emp.name} ${emp.last_name}`.trim() : null,
         address: emp ? (emp.address || null) : null,
+        reason,
       };
     });
+    this.logger.log(
+      `[resolve-batch] ${items.length} item(s): ${results.filter((x) => !x.reason).length} resolved, ${results.filter((x) => x.reason).length} unresolved`,
+    );
 
     return { results };
   }

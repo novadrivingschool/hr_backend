@@ -116,7 +116,7 @@ export async function buildHrsAutorizadasExcel(p: HrsAutorizadasPayload): Promis
   // ── Anchos ──
   ws.getColumn(1).width = 28
   for (let i = 0; i < totalDayCols; i++) ws.getColumn(2 + i).width = 4.5
-  const sumLabels = ['Hrs Aut', 'WS Nova', 'WS Vout', 'Extra', 'Time Off', 'Outage', 'Total', 'AR Nova', 'AR Vout', 'TCW']
+  const sumLabels = ['Hrs Aut', 'WS Nova', 'WS Vout', 'Extra', 'Time Off', 'Absence', 'Total', 'AR Nova', 'AR Vout', 'TCW']
   sumLabels.forEach((_, i) => {
     ws.getColumn(sumStart + i).width = 8
   })
@@ -175,7 +175,7 @@ export async function buildHrsAutorizadasExcel(p: HrsAutorizadasPayload): Promis
     { label: 'WS Vout', fill: 'FFD0B4F5', color: 'FF4A1F8C' },
     { label: 'Extra', fill: 'FFA8D8EA', color: 'FF1A5276' },
     { label: 'Time Off', fill: 'FFEA9999', color: 'FF7F1F1F' },
-    { label: 'Outage', fill: 'FFFFCC80', color: 'FFE65100' },
+    { label: 'Absence', fill: 'FFFFCC80', color: 'FFE65100' },
     { label: 'Total', fill: 'FFE8E7FC', color: 'FF3C2F8C' },
     { label: 'AR Nova', fill: 'FFEBF4FF', color: 'FF1565C0' },
     { label: 'AR Vout', fill: 'FFDDEEFF', color: 'FF0D47A1' },

@@ -14,7 +14,6 @@ import {
 } from 'class-validator';
 import { Type } from 'class-transformer';
 import {
-    ABSENCE_END_OPTIONAL_REASONS,
     ABSENCE_REASONS,
     AbsenceTimeTypeEnum,
 } from '../enums';
@@ -84,16 +83,8 @@ export class CreateAbsenceDto {
     @Matches(/^\d{1,2}:\d{2}(:\d{2})?$/, { message: 'startTime must be HH:mm' })
     startTime?: string;
 
-    /**
-     * endTime es obligatorio salvo que la razón sea 'No Internet' o 'Power Outage',
-     * donde el empleado puede dejar el outage abierto. Si lo captura, se respeta.
-     * Espeja la regla de CreateScheduleEventDto.end.
-     */
-    @ValidateIf(
-        o =>
-            o.timeType === AbsenceTimeTypeEnum.Hours &&
-            !ABSENCE_END_OPTIONAL_REASONS.includes(o.requestType),
-    )
+    /** endTime es obligatorio siempre: una absence nunca queda abierta. */
+    @ValidateIf(o => o.timeType === AbsenceTimeTypeEnum.Hours)
     @IsString()
     @Matches(/^\d{1,2}:\d{2}(:\d{2})?$/, { message: 'endTime must be HH:mm' })
     endTime?: string;

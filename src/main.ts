@@ -2,6 +2,7 @@ import { NestFactory } from '@nestjs/core';
 import { AppModule } from './app.module';
 import { ValidationPipe } from '@nestjs/common'
 import { json, urlencoded } from 'express'
+import { auditContextMiddleware } from './schedule_audit/audit-context.middleware';
 
 console.log('Environment Variables:', JSON.stringify(process.env, null, 2)); // Depurar variables de entorno
 
@@ -14,6 +15,9 @@ async function bootstrap() {
   // Body parser con límite alto (el Excel de Horas Autorizadas envía la matriz completa)
   app.use(json({ limit: '25mb' }));
   app.use(urlencoded({ extended: true, limit: '25mb' }));
+
+  // Contexto de auditoria (actor + request_id) para el Master Schedule.
+  app.use(auditContextMiddleware);
 
   // Middleware personalizado para configurar CORS manualmente
   app.use((req, res, next) => {

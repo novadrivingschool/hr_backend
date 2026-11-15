@@ -2273,9 +2273,8 @@ export class PayrollService {
   // ---------------------------------------------------------
 
   // Devuelve, de una lista de horas "HH:mm[:ss]", la más tardía (o null si ninguna es parseable).
-  // Se usa como fallback del end de un Outage "abierto" (sin end — ver RegisterEnum.OUTAGE /
-  // OUTAGE_END_OPTIONAL_REASONS): en ese caso el fin del Outage es el fin del último Work Shift
-  // del día.
+  // Se usa como fallback del end de una Absence "abierta" (sin end — solo existen registros
+  // históricos así; hoy el end es obligatorio): el fin es el fin del último Work Shift del día.
   private latestEndTime(times: Array<string | null | undefined>): string | null {
     let best: string | null = null;
     let bestMin = -1;
@@ -2418,7 +2417,7 @@ export class PayrollService {
       // Total/Payroll. Solo necesita el Work Shift del día como fallback de `end` cuando el
       // Outage está "abierto" (sin end — razones 'No Internet'/'Power Outage').
       const dayOutages = (schedule.events ?? []).filter(
-        (e) => e.date === dateStr && e.register === RegisterEnum.OUTAGE && e.start,
+        (e) => e.date === dateStr && e.register === RegisterEnum.ABSENCE && e.start,
       );
 
       let dayShifts: Array<{ customer: string | null; hours: number }> = [];

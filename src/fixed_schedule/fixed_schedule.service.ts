@@ -40,11 +40,14 @@ export class FixedScheduleService {
 
 
   async remove(id: number): Promise<{ message: string }> {
-    const result = await this.fixedScheduleRepo.delete(id);
+    // find + remove (NO delete()): solo remove() dispara ScheduleAuditSubscriber.
+    const fixed = await this.fixedScheduleRepo.findOne({ where: { id }, relations: ['schedule'] });
 
-    if (result.affected === 0) {
+    if (!fixed) {
       throw new NotFoundException(`FixedSchedule with id ${id} not found`);
     }
+
+    await this.fixedScheduleRepo.remove(fixed);
 
     return { message: `FixedSchedule with id ${id} has been deleted.` };
   }

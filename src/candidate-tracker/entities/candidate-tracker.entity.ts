@@ -97,6 +97,13 @@ export class CandidateTracker {
   @Column({ type: 'varchar', length: 200, nullable: true })
   countryAddress: string | null;
 
+  /** Pais del candidato (catalogo `locations` con type country|other, servido
+   * por nova-one-backend en GET /countries). Texto libre, no FK -- mismo
+   * criterio que `location`. Es independiente de `countryAddress`, que en el
+   * formulario es el campo "Address". */
+  @Column({ type: 'varchar', length: 160, nullable: true })
+  country: string | null;
+
   /** Seccion "Contact Attempt" del formulario, arriba de Screening -- ver
    * ContactAttemptEnum en ../enums.ts para el detalle de cada opcion. */
   @Index()
@@ -172,6 +179,14 @@ export class CandidateTracker {
    * es exactamente lo que el v-date-picker del frontend manda y espera. */
   @Column({ type: 'date', nullable: true, default: null })
   interviewScheduledAt: string | null;
+
+  /** Fecha del contacto con el candidato y fecha del siguiente seguimiento.
+   * Mismo tipo y manejo que interviewScheduledAt (`date` puro, YYYY-MM-DD). */
+  @Column({ type: 'date', nullable: true, default: null })
+  contactDate: string | null;
+
+  @Column({ type: 'date', nullable: true, default: null })
+  nextFollowUpDate: string | null;
 
   @Column({ type: 'date', nullable: true, default: null })
   interviewCompletedAt: string | null;

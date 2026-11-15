@@ -23,7 +23,6 @@ import {
   AbsenceStatusEnum,
   AbsenceTimeTypeEnum,
   EventSyncStatusEnum,
-  ABSENCE_END_OPTIONAL_REASONS,
 } from './enums';
 import { AbsenceApiClient } from './api/absence.api';
 
@@ -32,10 +31,6 @@ import { EmployeeScheduleService } from 'src/employee_schedule/employee_schedule
 import { EmployeeSchedule } from 'src/employee_schedule/entities/employee_schedule.entity';
 import { ScheduleEvent } from 'src/schedule_event/entities/schedule_event.entity';
 import { RegisterEnum } from 'src/schedule_event/entities/register.enum';
-
-/** Horario por default de una absence de día completo (America/Chicago). */
-const FULL_DAY_START = '09:00';
-const FULL_DAY_END = '18:00';
 
 const TZ = 'America/Chicago';
 
@@ -65,13 +60,14 @@ export class AbsenceService {
    * Registra una absence. No hay flujo de aprobación: nace 'Registered'.
    *
    * Orden: 1) guarda el registro  2) manda los correos  3) escribe el evento
-   * de Outage en el master schedule.
+   * de Absence en el master schedule.
    *
    * Los pasos 2 y 3 van en try/catch para que nada tumbe la API. El paso 3
    * marca event_sync_status para que un fallo quede visible y reintentable.
    */
   async create(createDto: CreateAbsenceDto): Promise<Absence> {
     this.validateDateCoherence(createDto);
+    await this.assertWorkDays(createDto);
 
     const chicagoNow = moment().tz(TZ);
 
@@ -129,23 +125,23 @@ export class AbsenceService {
   }
 
   // ══════════════════════════════════════════════════════════════════════════
-  // MASTER SCHEDULE — evento de Outage
+  // MASTER SCHEDULE — evento de Absence
   // ══════════════════════════════════════════════════════════════════════════
 
   /**
-   * Escribe el/los evento(s) de Outage en el master schedule y deja constancia
+   * Escribe el/los evento(s) de Absence en el master schedule y deja constancia
    * del resultado en event_sync_status.
    *
-   * Days  → un evento por cada día del rango (09:00–18:00 Chicago).
-   * Hours → un solo evento en hourDate. end puede ir null si la razón es
-   *         'No Internet' o 'Power Outage' (outage abierto).
+   * Days  → un evento por cada Work Shift de cada día hábil del rango, con el
+   *         horario real del turno (los días sin turno se omiten).
+   * Hours → un solo evento en hourDate, con hora de fin obligatoria.
    */
   private async syncScheduleEvent(absence: Absence): Promise<void> {
     try {
-      const events = this.buildOutageEvents(absence);
+      const events = await this.buildAbsenceEvents(absence);
 
       if (!events.length) {
-        throw new Error('No outage events could be built from the absence');
+        throw new Error('No absence events could be built from the absence');
       }
 
       await this.employeeScheduleService.create({
@@ -159,7 +155,7 @@ export class AbsenceService {
         event_sync_error: null,
       });
 
-      this.logger.log(`[syncScheduleEvent] ${events.length} outage event(s) created for absence ${absence.id}`);
+      this.logger.log(`[syncScheduleEvent] ${events.length} absence event(s) created for absence ${absence.id}`);
     } catch (err: any) {
       const message = String(err?.message ?? err).slice(0, 1000);
 
@@ -182,20 +178,19 @@ export class AbsenceService {
     }
   }
 
-  /** Construye el payload de eventos de Outage a partir de la absence. */
-  private buildOutageEvents(absence: Absence): any[] {
+  /** Construye el payload de eventos Absence a partir de la absence. */
+  private async buildAbsenceEvents(absence: Absence): Promise<any[]> {
     const { timeType, employee_data } = absence;
     const location = employee_data?.multi_location ?? [];
 
     const base = {
       id: null,
-      register: RegisterEnum.OUTAGE,
+      register: RegisterEnum.ABSENCE,
       reason: absence.requestType,
       location,
       uuid_absence: absence.id,
       uuid_tor: null,
       uuid_extra_hours: null,
-      is_paid: false,
       will_make_up_hours: false,
       make_up_schedule: null,
       strict: false,
@@ -203,32 +198,37 @@ export class AbsenceService {
     };
 
     if (timeType === AbsenceTimeTypeEnum.Days) {
-      const start = moment(absence.startDate, 'YYYY-MM-DD', true);
-      const end = moment(absence.endDate, 'YYYY-MM-DD', true);
+      const dates = this.absenceDates(absence);
 
-      if (!start.isValid() || !end.isValid()) {
+      if (!dates.length) {
         throw new Error(`Invalid Days range: ${absence.startDate} → ${absence.endDate}`);
       }
 
-      const totalDays = end.diff(start, 'days') + 1;
+      const schedule = await this.employeeScheduleRepo.findOne({
+        where: { employee_number: employee_data.employee_number },
+      });
 
-      if (totalDays < 1) {
-        throw new Error(`endDate is before startDate: ${absence.startDate} → ${absence.endDate}`);
-      }
-
-      // Un evento por día natural del rango.
-      return Array.from({ length: totalDays }, (_, i) => {
-        const date = start.clone().add(i, 'days').format('YYYY-MM-DD');
-        return {
+      // Solo días hábiles: un evento por cada Work Shift del día, con el horario
+      // real del turno. Los días sin turno (fines de semana, Off) se omiten.
+      const events = dates.flatMap(date =>
+        this.resolveWorkWindows(schedule, date).map(window => ({
           ...base,
           date,
-          start: FULL_DAY_START,
-          end: FULL_DAY_END,
-        };
-      });
+          start: window.start,
+          end: window.end,
+        })),
+      );
+
+      if (!events.length) {
+        throw new Error(
+          `No Work Shift found between ${absence.startDate} and ${absence.endDate}`,
+        );
+      }
+
+      return events;
     }
 
-    // ── Hours ───────────────────────────────────────────────────────────────
+    // ── Hours ──────────────────────────────────────────────────
     const date = absence.hourDate;
     const startTime = this.hhmm(absence.startTime);
 
@@ -238,12 +238,117 @@ export class AbsenceService {
 
     const endTime = this.hhmm(absence.endTime);
 
-    // Outage abierto: solo válido para 'No Internet' / 'Power Outage'.
-    if (!endTime && !ABSENCE_END_OPTIONAL_REASONS.includes(absence.requestType as any)) {
-      throw new Error(`endTime is required for reason "${absence.requestType}"`);
+    // Una absence nunca queda abierta: la hora de fin es obligatoria.
+    if (!endTime) {
+      throw new Error('endTime is required');
     }
 
     return [{ ...base, date, start: startTime, end: endTime }];
+  }
+
+  /**
+   * Una absence solo se registra en días hábiles: debe existir al menos un Work
+   * Shift (variable o fijo) en la fecha (Hours) o en algún día del rango (Days).
+   */
+  private async assertWorkDays(dto: {
+    timeType?: AbsenceTimeTypeEnum;
+    startDate?: string | null;
+    endDate?: string | null;
+    hourDate?: string | null;
+    employee_data?: { employee_number?: string };
+  }): Promise<void> {
+    const employeeNumber = dto?.employee_data?.employee_number;
+    if (!employeeNumber) return; // el DTO ya exige employee_data
+
+    const dates = this.absenceDates(dto);
+    if (!dates.length) return; // validateDateCoherence / DTO reportan el formato
+
+    const schedule = await this.employeeScheduleRepo.findOne({
+      where: { employee_number: employeeNumber },
+    });
+
+    const hasWorkDay = dates.some(date => this.resolveWorkWindows(schedule, date).length > 0);
+
+    if (!hasWorkDay) {
+      const when =
+        dto.timeType === AbsenceTimeTypeEnum.Hours
+          ? `on ${dto.hourDate}`
+          : `between ${dto.startDate} and ${dto.endDate}`;
+      throw new BadRequestException(
+        `There is no scheduled Work Shift ${when}. An absence can only be registered on a scheduled work day.`,
+      );
+    }
+  }
+
+  /** Fechas (YYYY-MM-DD) que cubre la absence: la fecha (Hours) o cada día del rango (Days). */
+  private absenceDates(src: {
+    timeType?: AbsenceTimeTypeEnum;
+    startDate?: string | null;
+    endDate?: string | null;
+    hourDate?: string | null;
+  }): string[] {
+    if (src.timeType === AbsenceTimeTypeEnum.Hours) {
+      const day = moment(src.hourDate, 'YYYY-MM-DD', true);
+      return day.isValid() ? [day.format('YYYY-MM-DD')] : [];
+    }
+
+    const start = moment(src.startDate, 'YYYY-MM-DD', true);
+    const end = moment(src.endDate, 'YYYY-MM-DD', true);
+
+    if (!start.isValid() || !end.isValid() || end.isBefore(start)) return [];
+
+    const totalDays = end.diff(start, 'days') + 1;
+    return Array.from({ length: totalDays }, (_, i) =>
+      start.clone().add(i, 'days').format('YYYY-MM-DD'),
+    );
+  }
+
+  /**
+   * Turnos (Work Shift / Holiday Work) del empleado en una fecha, en HH:mm Chicago.
+   * Mismo criterio que payroll: los eventos puntuales ganan sobre la regla
+   * recurrente (fixed), y esta solo aplica dentro de su vigencia.
+   */
+  private resolveWorkWindows(
+    schedule: EmployeeSchedule | null,
+    dateStr: string,
+  ): Array<{ start: string; end: string }> {
+    if (!schedule) return [];
+
+    const windows: Array<{ start: string; end: string }> = [];
+
+    for (const ev of schedule.events ?? []) {
+      if (ev.date !== dateStr || !ev.start || !ev.end) continue;
+      if (ev.register !== RegisterEnum.WORK_SHIFT && ev.register !== RegisterEnum.HOLIDAY_WORK) continue;
+
+      const start = this.toChicagoHHmm(ev.start);
+      const end = this.toChicagoHHmm(ev.end);
+      if (start && end) windows.push({ start, end });
+    }
+
+    if (!windows.length) {
+      const isoWeekday = moment(dateStr, 'YYYY-MM-DD').isoWeekday();
+
+      for (const fixed of schedule.fixed ?? []) {
+        if (fixed.register !== RegisterEnum.WORK_SHIFT) continue;
+        if (!fixed.weekdays?.includes(isoWeekday)) continue;
+        if (fixed.start_date && fixed.start_date > dateStr) continue;
+        if (fixed.end_date && fixed.end_date < dateStr) continue;
+
+        const start = this.hhmm(fixed.start);
+        const end = this.hhmm(fixed.end);
+        if (start && end) windows.push({ start, end });
+      }
+    }
+
+    return windows.sort((a, b) => a.start.localeCompare(b.start));
+  }
+
+  /** Timestamp guardado → 'HH:mm' en America/Chicago (mismo criterio que payroll.formatToChicago). */
+  private toChicagoHHmm(value: string | Date | null | undefined): string | null {
+    if (!value) return null;
+    const date = new Date(value as any);
+    if (isNaN(date.getTime())) return null;
+    return moment(date).tz(TZ).format('HH:mm');
   }
 
   /**
@@ -261,7 +366,7 @@ export class AbsenceService {
   }
 
   /**
-   * Borra los eventos de Outage ligados a la absence.
+   * Borra los eventos de Absence ligados a la absence.
    * Devuelve false si no se pudieron borrar, para que el caller lo deje visible
    * en vez de dar por hecho que el master schedule quedó limpio.
    */
@@ -280,15 +385,15 @@ export class AbsenceService {
         return { ok: true };
       }
 
-      const result = await this.scheduleEventRepo
-        .createQueryBuilder()
-        .delete()
-        .from(ScheduleEvent)
-        .where('"scheduleId" = :scheduleId', { scheduleId: schedule.id })
-        .andWhere('uuid_absence = :uuid_absence', { uuid_absence: absence.id })
-        .execute();
+      // find + remove (NO QueryBuilder.delete): necesario para la bitacora del Master Schedule.
+      const events = await this.scheduleEventRepo.find({
+        where: { schedule: { id: schedule.id }, uuid_absence: absence.id },
+        relations: ['schedule'],
+      });
 
-      this.logger.log(`[deleteScheduleEvents] Removed ${result.affected ?? 0} event(s) for absence ${absence.id}`);
+      if (events.length) await this.scheduleEventRepo.remove(events);
+
+      this.logger.log(`[deleteScheduleEvents] Removed ${events.length} event(s) for absence ${absence.id}`);
       return { ok: true };
     } catch (err: any) {
       const error = String(err?.message ?? err).slice(0, 1000);
@@ -314,7 +419,7 @@ export class AbsenceService {
         event_sync_status: removal.ok ? EventSyncStatusEnum.Synced : EventSyncStatusEnum.Failed,
         event_sync_error: removal.ok
           ? null
-          : `Cancelled, but the outage events could not be removed: ${removal.error}`,
+          : `Cancelled, but the absence events could not be removed: ${removal.error}`,
       });
 
       return this.findOne(id);
@@ -571,7 +676,7 @@ export class AbsenceService {
   // ══════════════════════════════════════════════════════════════════════════
 
   /**
-   * Edita una absence activa. Reescribe los eventos de Outage si cambió algo
+   * Edita una absence activa. Reescribe los eventos de Absence si cambió algo
    * que afecte al calendario.
    */
   async update(id: string, updateDto: UpdateAbsenceDto): Promise<Absence> {
@@ -583,6 +688,14 @@ export class AbsenceService {
 
     const merged = { ...absence, ...updateDto } as any;
     this.validateDateCoherence(merged);
+
+    // Las fechas solo se revalidan si cambiaron: editar el comentario de una
+    // absence histórica no debe fallar por su calendario.
+    const dateFields: Array<keyof UpdateAbsenceDto> = ['timeType', 'startDate', 'endDate', 'hourDate'];
+    const datesChanged = dateFields.some(
+      field => updateDto[field] !== undefined && updateDto[field] !== (absence as any)[field],
+    );
+    if (datesChanged) await this.assertWorkDays(merged);
 
     // 'comments' entra aquí porque se copia a schedule_event.notes:
     // sin él, editar solo el comentario dejaría la nota vieja en el evento.
@@ -617,7 +730,7 @@ export class AbsenceService {
    * Actualiza únicamente recovery_required (hour recovery authorized).
    * Espejo de TimeOffRequestService.updateRecoveryAuthorization.
    *
-   * No toca el evento de Outage: la reposición de horas es un dato de HR,
+   * No toca el evento de Absence: la reposición de horas es un dato de HR,
    * no cambia nada del master schedule. Cancelled no se autoriza — no tiene
    * sentido reponer horas de una absence que ya no existe operativamente.
    */
@@ -647,13 +760,13 @@ export class AbsenceService {
   }
 
   /**
-   * Borrado duro: elimina los eventos de Outage y el registro.
+   * Borrado duro: elimina los eventos de Absence y el registro.
    * Solo para admin (HR / Management). No deja rastro — a diferencia de
    * cancel(), que conserva el renglón con cancellation_info.
    *
    * A diferencia del resto de operaciones con el schedule, esta NO es
    * "non-blocking": si el evento no se puede borrar, no se borra el registro.
-   * Borrar la absence dejando el Outage huérfano en el master schedule sería
+   * Borrar la absence dejando el evento huérfano en el master schedule sería
    * peor que fallar, porque ya no quedaría el uuid_absence para limpiarlo.
    */
   async remove(id: string): Promise<{ deleted: true; id: string }> {
@@ -663,18 +776,18 @@ export class AbsenceService {
 
     if (!removal.ok) {
       throw new InternalServerErrorException(
-        `Could not remove the outage events from the master schedule: ${removal.error}. The absence was not deleted.`,
+        `Could not remove the absence events from the master schedule: ${removal.error}. The absence was not deleted.`,
       );
     }
 
     await this.absenceRepo.delete(id);
-    this.logger.log(`[remove] Absence ${id} and its outage events deleted`);
+    this.logger.log(`[remove] Absence ${id} and its absence events deleted`);
 
     return { deleted: true, id };
   }
 
   /**
-   * Cancela la absence y borra sus eventos de Outage del master schedule.
+   * Cancela la absence y borra sus eventos de Absence del master schedule.
    */
   async cancel(id: string, dto: CancelAbsenceDto): Promise<Absence> {
     const absence = await this.findOne(id);
@@ -698,7 +811,7 @@ export class AbsenceService {
 
     const cancelled = await this.findOne(id);
 
-    // Si el Outage no se pudo quitar del master schedule, la absence queda
+    // Si el Absence no se pudo quitar del master schedule, la absence queda
     // Cancelled pero el calendario sigue bloqueado. Se marca para que sea
     // visible y reintentable, no un warning perdido en los logs.
     const removal = await this.deleteScheduleEvents(cancelled);
@@ -707,7 +820,7 @@ export class AbsenceService {
       event_sync_status: removal.ok ? EventSyncStatusEnum.Synced : EventSyncStatusEnum.Failed,
       event_sync_error: removal.ok
         ? null
-        : `Cancelled, but the outage events could not be removed: ${removal.error}`,
+        : `Cancelled, but the absence events could not be removed: ${removal.error}`,
     });
 
     await this.safeSend('staff-cancel', () =>

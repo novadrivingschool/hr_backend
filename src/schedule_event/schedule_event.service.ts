@@ -29,11 +29,14 @@ export class ScheduleEventService {
   }
 
   async remove(id: number): Promise<{ message: string }> {
-    const result = await this.scheduleEventRepo.delete(id);
+    // find + remove (NO delete()): solo remove() dispara ScheduleAuditSubscriber.
+    const event = await this.scheduleEventRepo.findOne({ where: { id }, relations: ['schedule'] });
 
-    if (result.affected === 0) {
+    if (!event) {
       throw new NotFoundException(`ScheduleEvent with id ${id} not found`);
     }
+
+    await this.scheduleEventRepo.remove(event);
 
     return { message: `ScheduleEvent with id ${id} has been deleted.` };
   }

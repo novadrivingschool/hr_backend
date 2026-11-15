@@ -26,6 +26,8 @@ import { Facility } from './facilities/entities/facility.entity';
 import { ChecklistModule } from './checklist/checklist.module';
 import { ICareModule } from './i-care/i-care.module';
 import { AgreementModule } from './agreement/agreement.module';
+import { Review360Module } from './review-360/review-360.module';
+import { PettyCashEcuadorModule } from './petty-cash-ecuador/petty-cash-ecuador.module';
 import { EmployeesV2Module } from './employees/employees-v2.module';
 import { ICareReasonsModule } from './i_care_reasons/i_care_reasons.module';
 import { EmployeeAccountingModule } from './employee-accounting/employee-accounting.module';
@@ -50,6 +52,7 @@ import { DanubenetHistoryModule } from './danubenet-history/danubenet-history.mo
 import { HrWhatsappUpdatesModule } from './hr-whatsapp-updates/hr-whatsapp-updates.module';
 import { LeaveOfAbsenceModule } from './leave_of_absence/leave_of_absence.module';
 import { CandidateTrackerModule } from './candidate-tracker/candidate-tracker.module';
+import { ScheduleAuditModule } from './schedule_audit/schedule-audit.module';
 
 
 dotenv.config();
@@ -148,6 +151,8 @@ dotenv.config();
     ChecklistModule,
     ICareModule,
     AgreementModule,
+    Review360Module,
+    PettyCashEcuadorModule,
     EmployeesV2Module,
     ICareReasonsModule,
     EmployeeAccountingModule,
@@ -171,6 +176,7 @@ dotenv.config();
     LeaveOfAbsenceModule,
     TimesheetRecordsModule,
     CandidateTrackerModule,
+    ScheduleAuditModule,
   ],
 })
 export class AppModule { }

@@ -28,7 +28,7 @@ const TRACKED_FIELDS: CandidateTrackerHistoryField[] = [
   'contactAttempt', 'recruiter', 'department', 'source',
   'position', 'location', 'typeOfStaff', 'employmentType', 'interviewType',
   'englishInterview', 'phoneNumber', 'email', 'interviewScheduledAt',
-  'interviewCompletedAt', 'observations', 'interviewFeedback',
+  'interviewCompletedAt', 'contactDate', 'nextFollowUpDate', 'country', 'observations', 'interviewFeedback',
   'contactAttemptNotes',
   // Checklist de Screening -- iban sin trackear desde el arranque del
   // modulo (bug encontrado 2026-09-22 al revisar el log generalizado: la
@@ -90,6 +90,12 @@ export class CandidateTrackerService {
     }
     if (dto.interviewCompletedAt !== undefined) {
       entity.interviewCompletedAt = this.normalizeDateOnly(dto.interviewCompletedAt);
+    }
+    if (dto.contactDate !== undefined) {
+      entity.contactDate = this.normalizeDateOnly(dto.contactDate);
+    }
+    if (dto.nextFollowUpDate !== undefined) {
+      entity.nextFollowUpDate = this.normalizeDateOnly(dto.nextFollowUpDate);
     }
     const saved = await this.repo.save(entity);
 
@@ -224,6 +230,12 @@ export class CandidateTrackerService {
     }
     if (patch.interviewCompletedAt !== undefined) {
       patch.interviewCompletedAt = this.normalizeDateOnly(patch.interviewCompletedAt);
+    }
+    if (patch.contactDate !== undefined) {
+      patch.contactDate = this.normalizeDateOnly(patch.contactDate);
+    }
+    if (patch.nextFollowUpDate !== undefined) {
+      patch.nextFollowUpDate = this.normalizeDateOnly(patch.nextFollowUpDate);
     }
     this.repo.merge(item, patch);
     const saved = await this.repo.save(item);
@@ -406,7 +418,7 @@ export class CandidateTrackerService {
    * y recien fue contactado el jueves siguiente igual cuenta).
    *
    * Definiciones (confirmadas por Javier, 2026-09-21):
-   * - Contactados: contactAttempt seteado y distinto de 'Pending Contact'
+   * - Contactados: contactAttempt seteado y distinto de 'Not Yet Contacted'
    *   (cualquier intento registrado, exitoso o no).
    * - Entrevistas programadas/realizadas: interviewScheduledAt /
    *   interviewCompletedAt seteados (campos dedicados, independientes del
@@ -492,7 +504,7 @@ export class CandidateTrackerService {
     ];
 
     const ingresados = active.length;
-    const contactados = active.filter((c) => c.contactAttempt && c.contactAttempt !== ContactAttemptEnum.PendingContact).length;
+    const contactados = active.filter((c) => c.contactAttempt && c.contactAttempt !== ContactAttemptEnum.NotYetContacted).length;
     const entrevistasProgramadas = active.filter((c) => !!c.interviewScheduledAt).length;
     const entrevistasRealizadas = active.filter((c) => !!c.interviewCompletedAt).length;
     const noShow = active.filter((c) => c.status === CandidateStatusEnum.NoShow).length;

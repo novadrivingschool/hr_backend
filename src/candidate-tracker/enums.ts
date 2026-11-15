@@ -21,6 +21,9 @@ export enum CandidateSourceEnum {
   JobFair = 'Job Fair',
   University = 'University',
   LinkedIn = 'LinkedIn',
+  ZipRecruiter = 'Zip Recruiter',
+  CallEmail = 'Call/Email',
+  WalkIn = 'Walk-In',
 }
 
 export enum EnglishInterviewResultEnum {
@@ -33,6 +36,7 @@ export enum EnglishInterviewResultEnum {
 export enum InterviewTypeEnum {
   HrInterview = 'HR Interview',
   ManagementInterview = 'Management Interview',
+  InPersonInterview = 'In-Person Interview',
 }
 
 export enum EmploymentTypeEnum {
@@ -61,16 +65,16 @@ export enum EmploymentTypeEnum {
  * mientras intentaba comunicarse antes de llegar a Screening/Interview.
  */
 export enum ContactAttemptEnum {
-  PendingContact = 'Pending Contact',
-  CallNoAnswer = 'Call - No Answer',
-  MessageSent = 'Message Sent',
-  CallAndMessageSent = 'Call & Message Sent',
-  Contacted = 'Contacted',
-  FollowUpNeeded = 'Follow-up Needed',
-  NoResponse = 'No Response',
-  NotInterested = 'Not Interested',
-  InvalidContactInfo = 'Invalid Contact Info',
-  Disqualified = 'Disqualified',
+  NotYetContacted = 'Not Yet Contacted',
+  FirstAttemptNoAnswer = '1st Attempt – No Answer',
+  FirstAttemptContacted = '1st Attempt – Contacted',
+  SecondAttemptNoAnswer = '2nd Attempt – No Answer',
+  SecondAttemptContacted = '2nd Attempt – Contacted',
+  AwaitingCandidate = 'Awaiting Candidate',
+  CandidateResponded = 'Candidate Responded',
+  UnableToContact = 'Unable to Contact',
+  FollowUpRequired = 'Follow-Up Required',
+  NoFurtherContact = 'No Further Contact',
 }
 
 export enum CandidateStatusEnum {
@@ -81,13 +85,13 @@ export enum CandidateStatusEnum {
   Onboarding = 'Onboarding',
   Training = 'Training',
   AwaitingPaperwork = 'Awaiting Paperwork',
-  NoResponse = 'Not Response',
 
   // Agregados 2026-09-22 (Javier) -- pipeline alternativo/mas granular de
   // entrevistas, coexiste con los valores de arriba, no los reemplaza.
   ForHrInterview = 'For HR Interview',
   PassedHrInterviewPendingDocs = 'Passed HR Interview- Pending Docs',
   ForInPersonInterview = 'For In-Person Interview',
+  PassedInPersonInterview = 'Passed In Person Interview',
   FailedInPersonInterview = 'Failed In-Person Interview',
   PendingPaperworkForSos = 'Pending Paperwork for SOS',
   WithdrewApplication = 'Withdrew Application',
@@ -146,16 +150,15 @@ export enum CandidateResultEnum {
  * migracion para retirar esos valores de CandidateStatusEnum.
  */
 export enum CandidateFinalResultEnum {
-  NoResponse = 'No Response',
-  NotOkWithPay = 'Not Ok with Pay',
-  FoundAnotherOpportunity = 'Found another opportunity',
-  NotInterested = 'Not Interested',
-  Ready = 'Ready',
-  Passed = 'Passed',
-  Failed = 'Failed',
-  PendingDocs = 'Pending Docs',
-  AcceptedOffer = 'Accepted Offer',
-  RejectedOffer = 'Rejected Offer',
   RejectedByHr = 'Rejected by HR',
+  RejectedByManagement = 'Rejected by Management',
+  FailedInterview = 'Failed Interview',
+  NotQualified = 'Not Qualified',
+  CandidateWithdrew = 'Candidate Withdrew',
+  OfferDeclined = 'Offer Declined',
+  CompensationNotAccepted = 'Compensation Not Accepted',
+  AcceptedAnotherOpportunity = 'Accepted Another Opportunity',
+  SuccessfullyHired = 'Successfully Hired',
+  FailedTraining = 'Failed Training',
 }
 

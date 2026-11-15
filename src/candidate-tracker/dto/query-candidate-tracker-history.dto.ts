@@ -7,7 +7,7 @@ const TRACKED_FIELD_VALUES: CandidateTrackerHistoryField[] = [
   'contactAttempt', 'recruiter', 'department', 'source',
   'position', 'location', 'typeOfStaff', 'employmentType', 'interviewType',
   'englishInterview', 'phoneNumber', 'email', 'interviewScheduledAt',
-  'interviewCompletedAt', 'observations', 'interviewFeedback',
+  'interviewCompletedAt', 'contactDate', 'nextFollowUpDate', 'country', 'observations', 'interviewFeedback',
   'contactAttemptNotes', 'driversLicense', 'englishTestPassed',
   'personalityTestPassed', 'typingTestPassed', 'ageVerified',
   'diplomaTranscript', 'twentyOnePlus', 'backgroundCheckPassed',

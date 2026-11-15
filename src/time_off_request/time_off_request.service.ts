@@ -2083,16 +2083,16 @@ export class TimeOffRequestService {
       }
 
       // ── Borra directo por uuid_tor — no importa timeType ni fechas ───────────
-      const result = await this.scheduleEventRepo
-        .createQueryBuilder()
-        .delete()
-        .from(ScheduleEvent)
-        .where('"scheduleId" = :scheduleId', { scheduleId: schedule.id })
-        .andWhere('uuid_tor = :uuid_tor', { uuid_tor: request.id })
-        .execute();
+      // find + remove (NO QueryBuilder.delete): necesario para la bitacora del Master Schedule.
+      const events = await this.scheduleEventRepo.find({
+        where: { schedule: { id: schedule.id }, uuid_tor: request.id },
+        relations: ['schedule'],
+      });
+
+      if (events.length) await this.scheduleEventRepo.remove(events);
 
       this.logger.log(
-        `[_deleteScheduleEventsFromTimeOff] ✅ Deleted ${result.affected} event(s) for ${employeeNumber} | uuid_tor: ${request.id}`
+        `[_deleteScheduleEventsFromTimeOff] ✅ Deleted ${events.length} event(s) for ${employeeNumber} | uuid_tor: ${request.id}`
       );
 
     } catch (err) {

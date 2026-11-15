@@ -44,6 +44,63 @@ describe('DanubenetHistoryService', () => {
     });
   });
 
+  describe('resolveEmployeeNumber con allowInitialMatch (mapping)', () => {
+    const idx = async (rows: Partial<DanubenetHistory>[]) => {
+      repo.find.mockResolvedValue(rows.map((r, i) => row({ id: i + 1, start_date: '2026-01-01', ...r })));
+      return service.buildIndex();
+    };
+    const opts = { allowInitialMatch: true };
+
+    it.each(['C., Miguel', 'Miguel, C.', 'C ,. Miguel', 'C. , Miguel', 'c.,miguel'])(
+      '"Miguel Campos" matchea "%s"',
+      async (hist) => {
+        const index = await idx([{ danubenet_name: hist, employee_number: 'E-1' }]);
+        expect(service.resolveEmployeeNumber(index, 'Miguel Campos', '2026-04-01', opts)).toBe('E-1');
+        expect(service.resolveEmployeeNumber(index, 'Campos, Miguel', '2026-04-01', opts)).toBe('E-1');
+      },
+    );
+
+    it('sin la opción NO matchea (payroll no cambia)', async () => {
+      const index = await idx([{ danubenet_name: 'C., Miguel', employee_number: 'E-1' }]);
+      expect(service.resolveEmployeeNumber(index, 'Miguel Campos', '2026-04-01')).toBeNull();
+    });
+
+    it('inicial distinta no matchea ("A., Miguel" ≠ Miguel Campos)', async () => {
+      const index = await idx([{ danubenet_name: 'A., Miguel', employee_number: 'E-1' }]);
+      expect(service.resolveEmployeeNumber(index, 'Miguel Campos', '2026-04-01', opts)).toBeNull();
+    });
+
+    it('ambiguo: Miguel Campos y Miguel Castro ambos "C., Miguel" vigentes → null', async () => {
+      const index = await idx([
+        { danubenet_name: 'C., Miguel', employee_number: 'E-1' },
+        { danubenet_name: 'Miguel, C.', employee_number: 'E-2' },
+      ]);
+      expect(service.resolveEmployeeNumber(index, 'Miguel Campos', '2026-04-01', opts)).toBeNull();
+    });
+
+    it('ambiguo solo si coinciden el mismo día (rangos separados resuelven)', async () => {
+      const index = await idx([
+        { danubenet_name: 'C., Miguel', employee_number: 'E-1', end_date: '2026-03-31' },
+        { danubenet_name: 'C., Miguel', employee_number: 'E-2', start_date: '2026-04-01' },
+      ]);
+      expect(service.resolveEmployeeNumber(index, 'Miguel Campos', '2026-02-01', opts)).toBe('E-1');
+      expect(service.resolveEmployeeNumber(index, 'Miguel Campos', '2026-05-01', opts)).toBe('E-2');
+    });
+
+    it('nombre compuesto: "Jose Luis Perez" ~ "P., Jose Luis"', async () => {
+      const index = await idx([{ danubenet_name: 'P., Jose Luis', employee_number: 'E-3' }]);
+      expect(service.resolveEmployeeNumber(index, 'Jose Luis Perez', '2026-04-01', opts)).toBe('E-3');
+    });
+
+    it('el match exacto/desordenado sigue teniendo prioridad', async () => {
+      const index = await idx([
+        { danubenet_name: 'Campos, Miguel', employee_number: 'E-9' },
+        { danubenet_name: 'C., Miguel', employee_number: 'E-1' },
+      ]);
+      expect(service.resolveEmployeeNumber(index, 'Miguel Campos', '2026-04-01', opts)).toBe('E-9');
+    });
+  });
+
   describe('resolveEmployeeNumber', () => {
     it('fallback: mismas palabras en otro orden ("Buddy  Bell" del Excel vs "Bell, Buddy" en historial)', () => {
       const index: DanubenetIndex = new Map([

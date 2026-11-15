@@ -973,7 +973,7 @@ export class EmployeeScheduleService {
         notes: slot.notes ? String(slot.notes) : null,
       }));
 
-    const isOutage = dto.register === RegisterEnum.OUTAGE;
+    const isAbsence = dto.register === RegisterEnum.ABSENCE;
 
     const customerRegisters = [
       RegisterEnum.WORK_SHIFT,
@@ -1001,7 +1001,7 @@ export class EmployeeScheduleService {
         dto.register === RegisterEnum.WORK_SHIFT,
       customer: hasCustomer ? (dto.customer ?? existing?.customer ?? CustomerEnum.NOVA) : null,
 
-      reason: isOutage
+      reason: isAbsence
         ? dto.reason ?? existing?.reason ?? null
         : null,
 
@@ -1015,11 +1015,12 @@ export class EmployeeScheduleService {
         ? dto.uuid_extra_hours ?? existing?.uuid_extra_hours ?? null
         : null,
 
-      uuid_absence: isOutage
+      uuid_absence: isAbsence
         ? dto.uuid_absence ?? existing?.uuid_absence ?? null
         : null,
 
-      is_paid: (isTimeOffRequest || isOutage)
+      // Solo Time Off Request puede ser pagado; una Absence nunca lo es.
+      is_paid: isTimeOffRequest
         ? dto.is_paid ?? existing?.is_paid ?? false
         : null,
 
@@ -1102,16 +1103,18 @@ export class EmployeeScheduleService {
   ): Promise<void> {
     if (!uuidTor) return;
 
-    await eventRepo
-      .createQueryBuilder()
-      .delete()
-      .from(ScheduleEvent)
-      .where('"scheduleId" = :scheduleId', { scheduleId })
-      .andWhere('uuid_tor = :uuidTor', { uuidTor })
-      .andWhere('register = :register', {
+    // find + remove (NO delete()/QueryBuilder): solo remove() dispara
+    // ScheduleAuditSubscriber y deja trazabilidad del borrado.
+    const recoveries = await eventRepo.find({
+      where: {
+        schedule: { id: scheduleId },
+        uuid_tor: uuidTor,
         register: RegisterEnum.TIME_OFF_RECOVERY,
-      })
-      .execute();
+      },
+      relations: ['schedule'],
+    });
+
+    if (recoveries.length) await eventRepo.remove(recoveries);
   }
 
   private async validateScheduleEventOverlap(params: {
@@ -1930,10 +1933,10 @@ export class EmployeeScheduleService {
 
     const allowedPairs = new Set([
       [RegisterEnum.WORK_SHIFT, RegisterEnum.LUNCH].sort().join('|'),
-      [RegisterEnum.WORK_SHIFT, RegisterEnum.OUTAGE].sort().join('|'),
-      [RegisterEnum.LUNCH, RegisterEnum.OUTAGE].sort().join('|'),
+      [RegisterEnum.WORK_SHIFT, RegisterEnum.ABSENCE].sort().join('|'),
+      [RegisterEnum.LUNCH, RegisterEnum.ABSENCE].sort().join('|'),
       [RegisterEnum.HOLIDAY_WORK, RegisterEnum.LUNCH].sort().join('|'),
-      [RegisterEnum.HOLIDAY_WORK, RegisterEnum.OUTAGE].sort().join('|'),
+      [RegisterEnum.HOLIDAY_WORK, RegisterEnum.ABSENCE].sort().join('|'),
     ]);
 
     return allowedPairs.has([left, right].sort().join('|'));
@@ -2568,9 +2571,10 @@ export class EmployeeScheduleService {
 
           console.log('🧩 [deleteEvent] deleting children first, ids:', recoveryIds);
 
-          const recoveryDeleteResult = await eventRepo.delete(recoveryIds);
+          // remove() (no delete()): dispara ScheduleAuditSubscriber.
+          await eventRepo.remove(recoveryEvents);
 
-          deletedRecoveryHours = recoveryDeleteResult.affected ?? 0;
+          deletedRecoveryHours = recoveryIds.length;
 
           console.log(
             '✅ [deleteEvent] children deleted count:',
@@ -2590,19 +2594,10 @@ export class EmployeeScheduleService {
 
       console.log('🗑️ [deleteEvent] deleting parent event id:', event.id);
 
-      const deleteResult = await eventRepo.delete(event.id);
+      // remove() (no delete()): dispara ScheduleAuditSubscriber. Lanza si falla.
+      await eventRepo.remove(event);
 
-      console.log(
-        '✅ [deleteEvent] parent delete affected:',
-        deleteResult.affected ?? 0,
-      );
-
-      if (!deleteResult.affected) {
-        console.log('❌ [deleteEvent] failed deleting parent');
-        throw new InternalServerErrorException(
-          `Failed to delete ScheduleEvent with id ${eventId}`,
-        );
-      }
+      console.log('✅ [deleteEvent] parent deleted, id:', eventId);
 
       console.log('🏁 [deleteEvent] FINISHED');
       console.log('🏁 [deleteEvent] result:', {
@@ -2622,14 +2617,15 @@ export class EmployeeScheduleService {
   ): Promise<{ affected: number }> {
     if (!uuid) throw new BadRequestException('uuid is required');
 
-    const result = await this.eventRepo
-      .createQueryBuilder()
-      .delete()
-      .from(ScheduleEvent)
-      .where('uuid_extra_hours = :uuid', { uuid })
-      .execute();
+    // find + remove (NO QueryBuilder.delete): necesario para la bitacora.
+    const events = await this.eventRepo.find({
+      where: { uuid_extra_hours: uuid },
+      relations: ['schedule'],
+    });
 
-    const affected = result.affected ?? 0;
+    if (events.length) await this.eventRepo.remove(events);
+
+    const affected = events.length;
     console.log(`[deleteEventsByUuidExtraHours] deleted ${affected} event(s) for uuid_extra_hours=${uuid}`);
     return { affected };
   }
@@ -2639,16 +2635,14 @@ export class EmployeeScheduleService {
   ): Promise<number> {
     if (!uuidTor) return 0;
 
-    const result = await this.eventRepo
-      .createQueryBuilder()
-      .delete()
-      .from(ScheduleEvent)
-      .where('uuid_tor = :uuidTor', { uuidTor })
-      .andWhere('register = :register', {
-        register: RegisterEnum.TIME_OFF_RECOVERY,
-      })
-      .execute();
+    // find + remove (NO QueryBuilder.delete): necesario para la bitacora.
+    const recoveries = await this.eventRepo.find({
+      where: { uuid_tor: uuidTor, register: RegisterEnum.TIME_OFF_RECOVERY },
+      relations: ['schedule'],
+    });
 
-    return result.affected ?? 0;
+    if (recoveries.length) await this.eventRepo.remove(recoveries);
+
+    return recoveries.length;
   }
 }

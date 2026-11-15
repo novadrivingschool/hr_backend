@@ -1,24 +1,12 @@
 // src/absence/enums.ts
-import { OUTAGE_REASONS, OutageReason } from 'src/schedule_event/entities/register.enum';
+import { ABSENCE_REASONS, AbsenceReason } from 'src/schedule_event/entities/register.enum';
 
 /**
- * Los tipos de Absence son exactamente las razones de Outage del master schedule.
+ * Los tipos de Absence son las razones del evento Absence del master schedule.
  * Se reexportan desde register.enum para que exista una sola fuente de verdad:
  * si mañana se agrega una razón allá, este módulo la hereda sin tocar nada.
  */
-export { OUTAGE_REASONS, OutageReason };
-
-export const ABSENCE_REASONS = OUTAGE_REASONS;
-export type AbsenceReason = OutageReason;
-
-/**
- * Razones que permiten registrar la absence sin hora de fin (outage abierto).
- * Espeja OUTAGE_END_OPTIONAL_REASONS de employee_schedule/dto.
- */
-export const ABSENCE_END_OPTIONAL_REASONS: readonly AbsenceReason[] = [
-  'No Internet',
-  'Power Outage',
-];
+export { ABSENCE_REASONS, AbsenceReason };
 
 export enum AbsenceTimeTypeEnum {
   Days = 'Days',

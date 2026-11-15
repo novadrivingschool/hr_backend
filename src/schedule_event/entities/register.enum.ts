@@ -6,11 +6,11 @@ export enum RegisterEnum {
   EXTRA_HOURS = 'Extra Hours',
   LUNCH = 'Lunch',
   OFF = 'Off',
-  OUTAGE = 'Outage',
+  ABSENCE = 'Absence',
   HOLIDAY_WORK = 'Holiday Work',
 }
 
-export const OUTAGE_REASONS = [
+export const ABSENCE_REASONS = [
   'No Internet',
   'Power Outage',
   'Illness',
@@ -18,4 +18,4 @@ export const OUTAGE_REASONS = [
   'Family Emergency',
 ] as const;
 
-export type OutageReason = typeof OUTAGE_REASONS[number];
+export type AbsenceReason = typeof ABSENCE_REASONS[number];

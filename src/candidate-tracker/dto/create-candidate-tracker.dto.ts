@@ -91,6 +91,11 @@ export class CreateCandidateTrackerDto {
   countryAddress?: string | null;
 
   @IsOptional()
+  @IsString()
+  @MaxLength(160)
+  country?: string | null;
+
+  @IsOptional()
   @IsEnum(ContactAttemptEnum)
   contactAttempt?: ContactAttemptEnum | null;
 
@@ -162,6 +167,20 @@ export class CreateCandidateTrackerDto {
     message: 'interviewScheduledAt debe tener el formato YYYY-MM-DD',
   })
   interviewScheduledAt?: string | null;
+
+  @IsOptional()
+  @IsString()
+  @Matches(/^$|^\d{4}-\d{2}-\d{2}$/, {
+    message: 'contactDate debe tener el formato YYYY-MM-DD',
+  })
+  contactDate?: string | null;
+
+  @IsOptional()
+  @IsString()
+  @Matches(/^$|^\d{4}-\d{2}-\d{2}$/, {
+    message: 'nextFollowUpDate debe tener el formato YYYY-MM-DD',
+  })
+  nextFollowUpDate?: string | null;
 
   @IsOptional()
   @IsString()
