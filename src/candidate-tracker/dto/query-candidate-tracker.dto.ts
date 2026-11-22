@@ -39,6 +39,18 @@ export class QueryCandidateTrackerDto {
   @IsString()
   department?: string;
 
+  /** Office (sucursal): candidate_trackers.location, match exacto sin
+   * distinguir mayusculas. */
+  @IsOptional()
+  @IsString()
+  location?: string;
+
+  /** Pais del candidato: candidate_trackers.country, match exacto sin
+   * distinguir mayusculas. */
+  @IsOptional()
+  @IsString()
+  country?: string;
+
   /** Filtra por candidate_trackers.createdAt (YYYY-MM-DD, inclusive). Sin
    * dateTo, se toma hasta hoy; sin dateFrom, desde el primer registro. */
   @IsOptional()

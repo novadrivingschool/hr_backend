@@ -1,12 +1,14 @@
 import {
   IsBoolean,
   IsEnum,
+  IsNotEmpty,
   IsOptional,
   IsString,
   Length,
   Matches,
   MaxLength,
 } from 'class-validator';
+import { Transform } from 'class-transformer';
 import {
   CandidateSourceEnum,
   CandidateStatusEnum,
@@ -102,6 +104,16 @@ export class CreateCandidateTrackerDto {
   @IsOptional()
   @IsString()
   contactAttemptNotes?: string | null;
+
+  /** Referencias laborales -- OBLIGATORIO al crear (el trim va antes de
+   * validar, asi "   " cuenta como vacio). En update (PartialType) es
+   * opcional, pero si viene no puede ser vacio: ver
+   * CandidateTrackerService.update. */
+  @Transform(({ value }) => (typeof value === 'string' ? value.trim() : value))
+  @IsString()
+  @IsNotEmpty({ message: 'workReferences is required' })
+  @MaxLength(5000)
+  workReferences!: string;
 
   @IsOptional()
   @IsBoolean()

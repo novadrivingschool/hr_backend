@@ -3,6 +3,7 @@ import { Module } from '@nestjs/common';
 import { ConfigModule } from '@nestjs/config';
 import { TypeOrmModule } from '@nestjs/typeorm';
 import { TimeOffRequestModule } from './time_off_request/time_off_request.module';
+import { TimeOffV2Module } from './time_off_v2/time_off_v2.module'; // [2026-11-19 | Javier] flujo nuevo del TOR
 import { ActivityRequestModule } from './activity_request/activity_request.module';
 import { EmployeesModule } from './employees/employees.module';
 import { DepartmentsModule } from './departments/departments.module';
@@ -127,6 +128,7 @@ dotenv.config();
       ],
     }),
     TimeOffRequestModule,
+    TimeOffV2Module,
     ActivityRequestModule,
     AbsenceModule,
     EmployeesModule,

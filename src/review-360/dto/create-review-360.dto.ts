@@ -65,6 +65,7 @@ export class CreateReview360Dto {
   @Max(99999999.99)
   new_rate?: number | null;
 
+  /** Obligatoria si hay new_rate (y viceversa) — se valida en el service. */
   @IsOptional()
   @IsDateString()
   new_rate_effective_date?: string | null;

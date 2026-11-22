@@ -151,8 +151,8 @@ type ColKey = 'fecha' | 'detalle' | 'credito' | 'debito' | 'saldo' | 'tipo' | 'n
 function mapHeader(norm: string): ColKey | null {
   if (norm === 'fecha') return 'fecha';
   if (norm === 'detalle' || norm === 'descripcion' || norm === 'concepto') return 'detalle';
-  if (norm === 'credito') return 'credito';
-  if (norm === 'debito') return 'debito';
+  if (norm === 'credito' || norm === 'deposito') return 'credito'; // 2026-11-19 Javier: DEPOSITO es el termino nuevo; CREDITO se sigue aceptando
+  if (norm === 'debito' || norm === 'gasto') return 'debito'; // 2026-11-19 Javier: GASTO es el termino nuevo; DEBITO se sigue aceptando
   if (norm === 'saldo') return 'saldo';
   if (/^tipo\b/.test(norm)) return 'tipo';
   if (/comprobante/.test(norm) && /^(n|no|num|numero|nro)\b/.test(norm)) return 'numero';
@@ -204,7 +204,7 @@ export async function parseWorkbookBuffer(buffer: Buffer): Promise<ParsedWorkboo
     }
   }
   if (!headerRow) throw new ImportFileError('Header row not found (expected columns FECHA and DETALLE)');
-  if (!cols.credito && !cols.debito) throw new ImportFileError('Columns CRÉDITO and/or DÉBITO are required');
+  if (!cols.credito && !cols.debito) throw new ImportFileError('Columns DEPÓSITO and/or GASTO (or CRÉDITO/DÉBITO) are required');
 
   const rows: ParsedImportRow[] = [];
   for (let r = headerRow + 1; r <= ws.rowCount; r++) {
@@ -244,15 +244,15 @@ export async function parseWorkbookBuffer(buffer: Buffer): Promise<ParsedWorkboo
     const credit = parseMoney(rawCredit);
     const debit = parseMoney(rawDebit);
     const balance = parseMoney(rawBalance);
-    if (Number.isNaN(credit)) errors.push(`Invalid credit "${String(rawCredit)}"`);
-    if (Number.isNaN(debit)) errors.push(`Invalid debit "${String(rawDebit)}"`);
+    if (Number.isNaN(credit)) errors.push(`Invalid deposit "${String(rawCredit)}"`);
+    if (Number.isNaN(debit)) errors.push(`Invalid expense "${String(rawDebit)}"`);
     if (Number.isNaN(balance)) warnings.push(`Invalid balance "${String(rawBalance)}" (ignored)`);
     if ((credit ?? 0) < 0 || (debit ?? 0) < 0) errors.push('Amounts cannot be negative');
     const c = credit && !Number.isNaN(credit) ? credit : 0;
     const d = debit && !Number.isNaN(debit) ? debit : 0;
     if (!Number.isNaN(credit) && !Number.isNaN(debit)) {
-      if (c > 0 && d > 0) errors.push('A row cannot have both credit and debit');
-      if (c === 0 && d === 0) errors.push('Credit or debit amount is required');
+      if (c > 0 && d > 0) errors.push('A row cannot have both deposit and expense');
+      if (c === 0 && d === 0) errors.push('Deposit or expense amount is required');
     }
     if (c > 9999999999.99 || d > 9999999999.99) errors.push('Amount exceeds the maximum allowed');
 

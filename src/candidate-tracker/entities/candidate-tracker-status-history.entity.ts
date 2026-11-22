@@ -41,6 +41,7 @@ export type CandidateTrackerHistoryField =
   | 'observations'
   | 'interviewFeedback'
   | 'contactAttemptNotes'
+  | 'workReferences'
   | 'driversLicense'
   | 'englishTestPassed'
   | 'personalityTestPassed'

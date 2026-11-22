@@ -118,6 +118,13 @@ export class CandidateTracker {
   @Column({ type: 'text', nullable: true })
   contactAttemptNotes: string | null;
 
+  /** "Referencias laborales" -- seccion propia despues de Contact Attempt.
+   * Obligatorio al crear y al editar (ver CreateCandidateTrackerDto y
+   * CandidateTrackerService.update), pero la columna es nullable porque hay
+   * candidatos anteriores a este campo (ver migracion 1792700000000). */
+  @Column({ type: 'text', nullable: true })
+  workReferences: string | null;
+
   @Column({ type: 'boolean', default: false })
   driversLicense: boolean;
 

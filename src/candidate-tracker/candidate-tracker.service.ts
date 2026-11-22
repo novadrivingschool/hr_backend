@@ -1,6 +1,6 @@
-import { ConflictException, Injectable, Logger, NotFoundException } from '@nestjs/common';
+import { BadRequestException, ConflictException, Injectable, Logger, NotFoundException } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { Repository } from 'typeorm';
+import { Repository, SelectQueryBuilder } from 'typeorm';
 
 import { CandidateTracker } from './entities/candidate-tracker.entity';
 import {
@@ -12,7 +12,7 @@ import { UpdateCandidateTrackerDto } from './dto/update-candidate-tracker.dto';
 import { QueryCandidateTrackerDto } from './dto/query-candidate-tracker.dto';
 import { QueryCandidateTrackerHistoryDto } from './dto/query-candidate-tracker-history.dto';
 import { QueryWeeklyKpisDto } from './dto/query-weekly-kpis.dto';
-import { CandidateStatusEnum, ContactAttemptEnum } from './enums';
+import { CandidateFinalResultEnum, CandidateStatusEnum, ContactAttemptEnum } from './enums';
 import { HrUser } from '../common/current-user';
 import { deleteCandidateTrackerS3File } from '../common/aws-services.client';
 
@@ -29,7 +29,7 @@ const TRACKED_FIELDS: CandidateTrackerHistoryField[] = [
   'position', 'location', 'typeOfStaff', 'employmentType', 'interviewType',
   'englishInterview', 'phoneNumber', 'email', 'interviewScheduledAt',
   'interviewCompletedAt', 'contactDate', 'nextFollowUpDate', 'country', 'observations', 'interviewFeedback',
-  'contactAttemptNotes',
+  'contactAttemptNotes', 'workReferences',
   // Checklist de Screening -- iban sin trackear desde el arranque del
   // modulo (bug encontrado 2026-09-22 al revisar el log generalizado: la
   // regla es "absolutamente todo", esto se habia quedado afuera); se
@@ -62,6 +62,27 @@ function toDateOnlyUTC(d: Date): string {
   return `${y}-${m}-${day}`;
 }
 
+/**
+ * `finalResult` es el desenlace DEFINITIVO del proceso (ver
+ * CandidateFinalResultEnum): cuando esta seteado manda sobre `status` para
+ * decidir si el candidato fue contratado. Sin finalResult, se cae al status
+ * ('Hired'), como antes. Mantener alineado con
+ * nova-one-frontend/src/utils/Hr/CandidateTracker/candidate_tracker_metrics.js.
+ */
+function isHired(c: CandidateTracker): boolean {
+  return c.finalResult ? c.finalResult === CandidateFinalResultEnum.SuccessfullyHired : c.status === CandidateStatusEnum.Hired;
+}
+
+/** finalResult que implican que el candidato ya paso las entrevistas (hubo
+ * oferta, o ya fue contratado / entro a entrenamiento). */
+const FINAL_RESULTS_PAST_INTERVIEWS = new Set<CandidateFinalResultEnum>([
+  CandidateFinalResultEnum.SuccessfullyHired,
+  CandidateFinalResultEnum.FailedTraining,
+  CandidateFinalResultEnum.OfferDeclined,
+  CandidateFinalResultEnum.CompensationNotAccepted,
+  CandidateFinalResultEnum.AcceptedAnotherOpportunity,
+]);
+
 @Injectable()
 export class CandidateTrackerService {
   private readonly logger = new Logger(CandidateTrackerService.name);
@@ -77,6 +98,7 @@ export class CandidateTrackerService {
     const entity = this.repo.create({
       ...dto,
       candidateName: dto.candidateName.trim(),
+      workReferences: dto.workReferences.trim(),
       status: dto.status ?? CandidateStatusEnum.ToContact,
       attachments: [],
     });
@@ -134,6 +156,30 @@ export class CandidateTrackerService {
     const qb = this.repo.createQueryBuilder('ct');
     qb.andWhere('ct.deletedAt IS NULL');
 
+    await this.applyFilters(qb, q);
+
+    qb.orderBy('ct.createdAt', 'DESC').skip((page - 1) * limit).take(limit);
+
+    const [data, total] = await qb.getManyAndCount();
+
+    return {
+      data,
+      meta: {
+        total,
+        page,
+        limit,
+        totalPages: Math.max(1, Math.ceil(total / limit)),
+      },
+    };
+  }
+
+  /** Filtros compartidos por findAll() (tabla) y getWeeklyKpis() (KPIs): una
+   * sola implementacion para que la tabla, los KPIs y los graficos filtren
+   * exactamente igual. No toca paginacion ni orden. */
+  private async applyFilters(
+    qb: SelectQueryBuilder<CandidateTracker>,
+    q: QueryCandidateTrackerDto,
+  ): Promise<void> {
     if (q.search?.trim()) {
       qb.andWhere(
         '(LOWER(ct.candidateName) LIKE :s OR LOWER(ct.email) LIKE :s OR ct.phoneNumber LIKE :s OR LOWER(ct.position) LIKE :s)',
@@ -162,6 +208,12 @@ export class CandidateTrackerService {
     if (q.department?.trim()) {
       qb.andWhere('LOWER(ct.department) = :department', { department: q.department.trim().toLowerCase() });
     }
+    if (q.location?.trim()) {
+      qb.andWhere('LOWER(ct.location) = :location', { location: q.location.trim().toLowerCase() });
+    }
+    if (q.country?.trim()) {
+      qb.andWhere('LOWER(ct.country) = :country', { country: q.country.trim().toLowerCase() });
+    }
     // createdAt es un instante: el dia elegido se interpreta en hora de
     // Chicago (ver BUSINESS_TIMEZONE).
     if (q.dateFrom) {
@@ -184,20 +236,6 @@ export class CandidateTrackerService {
     if (q.interviewDateTo) {
       qb.andWhere('ct.interviewCompletedAt <= :interviewDateTo', { interviewDateTo: q.interviewDateTo });
     }
-
-    qb.orderBy('ct.createdAt', 'DESC').skip((page - 1) * limit).take(limit);
-
-    const [data, total] = await qb.getManyAndCount();
-
-    return {
-      data,
-      meta: {
-        total,
-        page,
-        limit,
-        totalPages: Math.max(1, Math.ceil(total / limit)),
-      },
-    };
   }
 
   async findOne(id: string): Promise<CandidateTracker> {
@@ -221,6 +259,13 @@ export class CandidateTrackerService {
     const patch = { ...dto };
     if (typeof patch.candidateName === 'string') {
       patch.candidateName = patch.candidateName.trim();
+    }
+    // Obligatorio: no se puede borrar ni dejar en blanco (el DTO deja pasar
+    // null/"" en PATCH por el IsOptional de PartialType, se rechaza aqui).
+    if (patch.workReferences !== undefined) {
+      const trimmed = typeof patch.workReferences === 'string' ? patch.workReferences.trim() : '';
+      if (!trimmed) throw new BadRequestException('workReferences is required');
+      patch.workReferences = trimmed;
     }
     if (patch.phoneCountryCode !== undefined) {
       patch.phoneCountryCode = this.normalizeCountryCode(patch.phoneCountryCode);
@@ -428,7 +473,13 @@ export class CandidateTrackerService {
    *   se mueve manualmente hacia atras en el status, no se recalcula con
    *   retroactividad porque no es un log de eventos, ver limitacion en
    *   candidate_tracker_status_history para eso).
-   * - Contratados: status = 'Hired'. Pendientes: status = 'Pending'.
+   * - Contratados: finalResult = 'Successfully Hired' o, si no hay finalResult,
+   *   status = 'Hired'. Pendientes: status = 'Pending' (sin finalResult).
+   *   Aprobados tambien cuenta los finalResult que implican entrevistas
+   *   superadas (oferta hecha / contratado). Revisado 2026-11-20: antes
+   *   ignoraban finalResult.
+   * - Filtros: acepta los mismos que la tabla (applyFilters). Con dateFrom y
+   *   dateTo (juntos) la cohorte es ese rango de registro en vez de la semana.
    *   No-show: status = 'No Show'. (Desde 2026-09-22 estos valores viven en
    *   status, no en result -- ver CandidateResultEnum.)
    */
@@ -459,20 +510,34 @@ export class CandidateTrackerService {
     const weekStart = toDateOnlyUTC(monday);
     const weekEnd = toDateOnlyUTC(sunday);
 
+    const hasFrom = !!q.dateFrom;
+    const hasTo = !!q.dateTo;
+    if (hasFrom !== hasTo) throw new BadRequestException('dateFrom and dateTo must be sent together');
+    if (hasFrom && (q.dateFrom as string) > (q.dateTo as string)) {
+      throw new BadRequestException('dateFrom must be on or before dateTo');
+    }
+    const rangeMode = hasFrom && hasTo;
+    const periodStart = rangeMode ? (q.dateFrom as string) : weekStart;
+    const periodEnd = rangeMode ? (q.dateTo as string) : weekEnd;
+
     // Cohorte: ingresados entre lunes 00:00:00 y domingo 23:59:59.999 HORA
     // DE CHICAGO (createdAt es timestamptz, se convierte en SQL).
-    const active = await this.repo
-      .createQueryBuilder('ct')
-      .where('ct.deletedAt IS NULL')
-      .andWhere('ct.createdAt >= (CAST(:start AS timestamp) AT TIME ZONE :tz)', {
-        start: `${weekStart} 00:00:00`,
-        tz: BUSINESS_TIMEZONE,
-      })
-      .andWhere('ct.createdAt <= (CAST(:end AS timestamp) AT TIME ZONE :tz)', {
-        end: `${weekEnd} 23:59:59.999`,
-        tz: BUSINESS_TIMEZONE,
-      })
-      .getMany();
+    // En modo rango, applyFilters ya aplica dateFrom/dateTo sobre createdAt
+    // (misma conversion a hora de Chicago), asi que no se agrega la semana.
+    const cohortQb = this.repo.createQueryBuilder('ct').where('ct.deletedAt IS NULL');
+    await this.applyFilters(cohortQb, q);
+    if (!rangeMode) {
+      cohortQb
+        .andWhere('ct.createdAt >= (CAST(:start AS timestamp) AT TIME ZONE :tz)', {
+          start: `${weekStart} 00:00:00`,
+          tz: BUSINESS_TIMEZONE,
+        })
+        .andWhere('ct.createdAt <= (CAST(:end AS timestamp) AT TIME ZONE :tz)', {
+          end: `${weekEnd} 23:59:59.999`,
+          tz: BUSINESS_TIMEZONE,
+        });
+    }
+    const active = await cohortQb.getMany();
 
     // Revisado 2026-09-22 al agregar el pipeline alternativo de 6 statuses
     // nuevos (ver enums.ts): se suman aca los 2 que representan el mismo
@@ -508,17 +573,22 @@ export class CandidateTrackerService {
     const entrevistasProgramadas = active.filter((c) => !!c.interviewScheduledAt).length;
     const entrevistasRealizadas = active.filter((c) => !!c.interviewCompletedAt).length;
     const noShow = active.filter((c) => c.status === CandidateStatusEnum.NoShow).length;
-    const aprobados = active.filter((c) => APPROVED_OR_LATER.includes(c.status)).length;
-    const contratados = active.filter((c) => c.status === CandidateStatusEnum.Hired).length;
-    const pendientes = active.filter((c) => c.status === CandidateStatusEnum.Pending).length;
+    const aprobados = active.filter(
+      (c) => APPROVED_OR_LATER.includes(c.status) || (!!c.finalResult && FINAL_RESULTS_PAST_INTERVIEWS.has(c.finalResult)),
+    ).length;
+    const contratados = active.filter(isHired).length;
+    const pendientes = active.filter((c) => !c.finalResult && c.status === CandidateStatusEnum.Pending).length;
 
     const pct = (num: number, den: number) => (den > 0 ? Math.round((num / den) * 1000) / 10 : 0);
 
     return {
       // YYYY-MM-DD (calendario de Chicago), no ISO con hora: el frontend lo
       // muestra tal cual sin volver a convertir zona (ver weekRangeLabel).
-      weekStart,
-      weekEnd,
+      // Limites del periodo (semana, o el rango pedido): se mantienen los
+      // nombres weekStart/weekEnd por compatibilidad con el frontend.
+      weekStart: periodStart,
+      weekEnd: periodEnd,
+      mode: rangeMode ? 'range' : 'week',
       timezone: BUSINESS_TIMEZONE,
       counts: {
         ingresados,

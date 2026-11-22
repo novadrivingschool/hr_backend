@@ -99,7 +99,11 @@ const UNIQUE_VOUCHER_TYPES: VoucherType[] = ['INVOICE'];
 const ENTRY_SELECT = `
   id, to_char(entry_date, 'YYYY-MM-DD') AS entry_date_text, entry_date AS _d, seq, detail, credit, debit,
   voucher_type, voucher_number, attachments, status, voided_at, voided_by, void_reason, source,
-  import_batch_id, created_by, "createdAt", "updatedAt", balance`;
+  import_batch_id, created_by, "createdAt", "updatedAt", balance,
+  -- 2026-11-18 Javier: saldo calculado (Credit suma, Debit resta) en orden cronologico; las anuladas no cuentan.
+  CASE WHEN status = 'ACTIVE' THEN
+    SUM(CASE WHEN status = 'ACTIVE' THEN credit - debit ELSE 0 END) OVER (ORDER BY entry_date, seq ROWS UNBOUNDED PRECEDING)
+  END AS calc_balance`;
 
 @Injectable()
 export class PettyCashEcuadorService {
@@ -471,7 +475,8 @@ export class PettyCashEcuadorService {
       created_by: r.created_by,
       createdAt: r.createdAt,
       updatedAt: r.updatedAt,
-      balance: r.balance === null || r.balance === undefined ? null : round2(Number(r.balance)),
+      // 2026-11-18 Javier: antes se devolvia el saldo libre guardado (r.balance); ahora es el saldo calculado.
+      balance: r.calc_balance === null || r.calc_balance === undefined ? null : round2(Number(r.calc_balance)),
     }));
     return { rows, total: Number(count) };
   }
@@ -556,7 +561,15 @@ export class PettyCashEcuadorService {
     );
     const key = (d: string | null, detail: string, c: number, db: number) =>
       `${d}|${detail.trim().toLowerCase()}|${round2(c).toFixed(2)}|${round2(db).toFixed(2)}`;
-    const seen = new Set(existing.map((e) => key(e.d, e.detail, Number(e.credit), Number(e.debit))));
+    // 2026-11-19 Javier: antes era un Set (seen) que tambien descartaba filas repetidas DENTRO del archivo
+    // (p.ej. dos depositos de $5,000 el mismo dia), y el saldo no cuadraba. Ahora se cuentan los movimientos
+    // ya existentes y cada fila del archivo consume uno; solo es duplicado lo que ya esta en la base.
+    // const seen = new Set(existing.map((e) => key(e.d, e.detail, Number(e.credit), Number(e.debit))));
+    const existingCount = new Map<string, number>();
+    for (const e of existing) {
+      const ek = key(e.d, e.detail, Number(e.credit), Number(e.debit));
+      existingCount.set(ek, (existingCount.get(ek) ?? 0) + 1);
+    }
     const vouchers = new Set(existing.filter((e) => e.voucher_number).map((e) => `${e.voucher_type}|${e.voucher_number}`));
 
     let duplicates = 0;
@@ -572,10 +585,12 @@ export class PettyCashEcuadorService {
 
       if (!errors.length) {
         const k = key(p.entry_date, p.detail, p.credit, p.debit);
-        if (seen.has(k)) {
+        const left = existingCount.get(k) ?? 0;
+        if (left > 0) {
           duplicate = true;
-          warnings.push('Duplicate: same date, detail and amount already exist (or repeat in the file)');
-        } else seen.add(k);
+          existingCount.set(k, left - 1);
+          warnings.push('Duplicate: same date, detail and amount already exist');
+        }
       }
 
       if (p.voucher_type === 'INVOICE' && !p.voucher_number && !errors.length) {
@@ -618,8 +633,8 @@ export class PettyCashEcuadorService {
       { header: 'DETALLE', key: 'detalle', width: 60 },
       { header: 'TIPO COMPROBANTE', key: 'tipo', width: 24 },
       { header: 'N° COMPROBANTE', key: 'numero', width: 22 },
-      { header: 'CRÉDITO', key: 'credito', width: 16 },
-      { header: 'DÉBITO', key: 'debito', width: 16 },
+      { header: 'DEPÓSITO', key: 'credito', width: 16 },
+      { header: 'GASTO', key: 'debito', width: 16 },
       { header: 'SALDO', key: 'saldo', width: 16 },
     ];
     const head = ws.getRow(1);
@@ -636,8 +651,8 @@ export class PettyCashEcuadorService {
   private normalizeAmounts(credit?: number | null, debit?: number | null) {
     const c = round2(credit ?? 0);
     const d = round2(debit ?? 0);
-    if (c > 0 && d > 0) throw new BadRequestException('An entry cannot have both credit and debit');
-    if (c <= 0 && d <= 0) throw new BadRequestException('Credit or debit amount is required');
+    if (c > 0 && d > 0) throw new BadRequestException('An entry cannot have both deposit and expense');
+    if (c <= 0 && d <= 0) throw new BadRequestException('Deposit or expense amount is required');
     return { credit: c, debit: d };
   }
 
