@@ -3,7 +3,7 @@ import { IsOptional, IsString, Matches } from 'class-validator';
 import { QueryCandidateTrackerDto } from './query-candidate-tracker.dto';
 
 /**
- * Mismos filtros que la tabla (status, result, finalResult, source,
+ * Mismos filtros que la tabla (status, result, candidateStatus, source,
  * recruiter, department, location, country, rangos de fecha, search) menos la
  * paginacion. `dateFrom`/`dateTo` (fecha de registro) se mandan JUNTOS: en ese
  * caso la cohorte es ese rango y `weekStart` se ignora.

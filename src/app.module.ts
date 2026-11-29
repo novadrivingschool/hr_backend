@@ -28,6 +28,7 @@ import { ChecklistModule } from './checklist/checklist.module';
 import { ICareModule } from './i-care/i-care.module';
 import { AgreementModule } from './agreement/agreement.module';
 import { Review360Module } from './review-360/review-360.module';
+import { DisciplinaryRecordModule } from './disciplinary-record/disciplinary-record.module';
 import { PettyCashEcuadorModule } from './petty-cash-ecuador/petty-cash-ecuador.module';
 import { EmployeesV2Module } from './employees/employees-v2.module';
 import { ICareReasonsModule } from './i_care_reasons/i_care_reasons.module';
@@ -154,6 +155,7 @@ dotenv.config();
     ICareModule,
     AgreementModule,
     Review360Module,
+    DisciplinaryRecordModule,
     PettyCashEcuadorModule,
     EmployeesV2Module,
     ICareReasonsModule,

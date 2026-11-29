@@ -1,6 +1,7 @@
 import { PartialType } from '@nestjs/mapped-types';
-import { ArrayMaxSize, IsArray, IsOptional, IsString, MaxLength } from 'class-validator';
-import { CreateReview360Dto } from './create-review-360.dto';
+import { ArrayMaxSize, IsArray, IsObject, IsOptional, IsString, MaxLength, ValidateNested } from 'class-validator';
+import { Type } from 'class-transformer';
+import { CreateReview360Dto, Review360PersonDto } from './create-review-360.dto';
 
 export class UpdateReview360Dto extends PartialType(CreateReview360Dto) {
   /**
@@ -15,4 +16,14 @@ export class UpdateReview360Dto extends PartialType(CreateReview360Dto) {
   @IsString({ each: true })
   @MaxLength(512, { each: true })
   attachments?: string[];
+
+  /**
+   * Quién edita (localStorage data_employee en el front). No se guarda: solo se usa para no avisarle a
+   * esa persona y para el «registrado por» del aviso cuando el rate se agrega o cambia.
+   */
+  @IsOptional()
+  @IsObject()
+  @ValidateNested()
+  @Type(() => Review360PersonDto)
+  updated_by?: Review360PersonDto;
 }

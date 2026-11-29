@@ -5,6 +5,9 @@ import { Review360, Review360Person } from './entities/review-360.entity';
 import { CreateReview360Dto } from './dto/create-review-360.dto';
 import { UpdateReview360Dto } from './dto/update-review-360.dto';
 import { SoftDeleteReview360Dto } from './dto/soft-delete-review-360.dto';
+import { pushBellNotification } from 'src/common/it-api.client';
+import { Review360EmailApiClient, Review360Event } from './api/review-360-email.api';
+import { resolveReview360NotificationTargets } from './review-360-notification-targets';
 
 export interface PaginatedResult<T> {
   data: T[];
@@ -28,6 +31,7 @@ const MAX_FILES = 5;
 @Injectable()
 export class Review360Service {
   private readonly logger = new Logger(Review360Service.name);
+  private readonly emailApi = new Review360EmailApiClient();
 
   constructor(
     @InjectRepository(Review360)
@@ -52,7 +56,15 @@ export class Review360Service {
       created_by: dto.created_by ?? null,
       attachments: [],
     });
-    return this.repository.save(record);
+    const saved = await this.repository.save(record);
+
+    // Aviso a la lista «360» solo si el 360 trae nuevo rate. Best-effort: nunca rompe el guardado.
+    if (this.hasRate(saved.new_rate)) {
+      this.notifyRate(saved, 'created', dto.created_by ?? null).catch((err) =>
+        this.logger.warn(`[create] 360 notifications failed (non-blocking): ${err?.message}`),
+      );
+    }
+    return saved;
   }
 
   async findAll(page = 1, limit = 15, filters: Review360Filters = {}): Promise<PaginatedResult<Review360>> {
@@ -97,9 +109,12 @@ export class Review360Service {
 
   async update(id: string, dto: UpdateReview360Dto): Promise<Review360> {
     const record = await this.findOne(id);
+    // Rate/fecha antes de aplicar el patch: sirve para saber si el rate se agregó o cambió.
+    const prevRate = record.new_rate;
+    const prevEffective = record.new_rate_effective_date;
 
-    // created_by es el autor original; attachments se valida aparte.
-    const { created_by, attachments, ...patch } = dto;
+    // created_by es el autor original; updated_by solo identifica a quien edita (no se guarda); attachments se valida aparte.
+    const { created_by, updated_by, attachments, ...patch } = dto;
     this.repository.merge(record, patch as Partial<Review360>);
 
     // merge() ignora null/undefined en campos opcionales: los limpios explícitos se aplican a mano.
@@ -119,7 +134,18 @@ export class Review360Service {
     this.assertPeriod(record.period_start, record.period_end);
     this.assertRatePair(record.new_rate, record.new_rate_effective_date);
 
-    return this.repository.save(record);
+    const saved = await this.repository.save(record);
+
+    // Aviso solo cuando el rate se agrega o cambia (o cambia su fecha efectiva); editar otros campos no avisa.
+    const rateChanged =
+      this.hasRate(saved.new_rate) &&
+      (!this.hasRate(prevRate) || Number(prevRate) !== Number(saved.new_rate) || prevEffective !== saved.new_rate_effective_date);
+    if (rateChanged) {
+      this.notifyRate(saved, 'rate_updated', updated_by ?? null).catch((err) =>
+        this.logger.warn(`[update] 360 notifications failed (non-blocking): ${err?.message}`),
+      );
+    }
+    return saved;
   }
 
   /** Soft delete -- el registro permanece en BD para auditoría. */
@@ -131,6 +157,54 @@ export class Review360Service {
     record.deletedAt = new Date();
     record.deletedBy = (dto.deleted_by as Review360Person) ?? null;
     return this.repository.save(record);
+  }
+
+  // ── Notificaciones (correo + campanita a la lista «360») ──────────────────
+
+  private hasRate(rate?: number | null): boolean {
+    return rate !== null && rate !== undefined;
+  }
+
+  /**
+   * Avisa a la lista «Employees settings > 360» (correo + campanita). Un solo aviso por persona y sin quien
+   * registró/editó el 360. Si la lista está vacía o nova-one no responde, no hace nada.
+   */
+  private async notifyRate(saved: Review360, event: Review360Event, actor: { employee_number?: string; nova_email?: string; name?: string; last_name?: string } | null): Promise<void> {
+    const targets = await resolveReview360NotificationTargets();
+    const actorNumber = String(actor?.employee_number ?? '');
+    const actorEmail = String(actor?.nova_email ?? '').trim().toLowerCase();
+    const seenEmails = new Set<string>();
+    const recipients = targets.objects.filter((o) => {
+      const n = String(o.employee_number ?? '');
+      const e = String(o.nova_email ?? '').trim().toLowerCase();
+      if (!n || !e || n === actorNumber || e === actorEmail || seenEmails.has(e)) return false;
+      seenEmails.add(e);
+      return true;
+    });
+    if (!recipients.length) return;
+
+    const emp = saved.employee;
+    const who = `${emp.name} ${emp.last_name}`.trim();
+    const rate = `$${Number(saved.new_rate).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+    // En ediciones, «registrado por» es quien editó; en altas, quien creó el 360.
+    const formData = { ...saved, created_by: actor ?? saved.created_by };
+
+    const results = await Promise.allSettled([
+      this.emailApi.sendByObjects({ recipientsObjects: recipients, event, formData }),
+      pushBellNotification({
+        category: 'review_360',
+        type: event === 'created' ? 'review_360_new_rate' : 'review_360_rate_updated',
+        title: `[360 LIST] ${event === 'created' ? 'New rate' : 'Rate updated'} · ${who}`,
+        message: `${who} (${emp.employee_number}): ${rate} effective ${saved.new_rate_effective_date}.`,
+        link: '/employees',
+        source_id: saved.id,
+        recipients: recipients.map((o) => String(o.employee_number)),
+      }),
+    ]);
+    ['360-list email', 'bell'].forEach((label, i) => {
+      const r = results[i];
+      if (r.status === 'rejected') this.logger.warn(`[notify ${event}] ${label} failed: ${(r.reason as any)?.message ?? r.reason}`);
+    });
   }
 
   // ── Validaciones ──────────────────────────────────────────────────────────

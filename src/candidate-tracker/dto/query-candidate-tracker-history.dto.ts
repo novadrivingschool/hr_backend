@@ -3,11 +3,12 @@ import { Type } from 'class-transformer';
 import { CandidateTrackerHistoryField } from '../entities/candidate-tracker-status-history.entity';
 
 const TRACKED_FIELD_VALUES: CandidateTrackerHistoryField[] = [
-  'status', 'result', 'inPersonInterviewResult', 'inPersonInterviewNotes', 'finalResult',
+  'status', 'result', 'inPersonInterviewResult', 'inPersonInterviewNotes', 'finalResult', 'candidateStatus',
+  'hrInterviewScheduledAt', 'hrInterviewNotes', 'inPersonInterviewScheduledAt',
   'contactAttempt', 'recruiter', 'department', 'source',
   'position', 'location', 'typeOfStaff', 'employmentType', 'interviewType',
   'englishInterview', 'phoneNumber', 'email', 'interviewScheduledAt',
-  'interviewCompletedAt', 'contactDate', 'nextFollowUpDate', 'country', 'observations', 'interviewFeedback',
+  'interviewCompletedAt', 'contactDate', 'nextFollowUpDate', 'country', 'company', 'observations', 'interviewFeedback',
   'contactAttemptNotes', 'driversLicense', 'englishTestPassed',
   'personalityTestPassed', 'typingTestPassed', 'ageVerified',
   'diplomaTranscript', 'twentyOnePlus', 'backgroundCheckPassed',

@@ -12,7 +12,7 @@ import { UpdateCandidateTrackerDto } from './dto/update-candidate-tracker.dto';
 import { QueryCandidateTrackerDto } from './dto/query-candidate-tracker.dto';
 import { QueryCandidateTrackerHistoryDto } from './dto/query-candidate-tracker-history.dto';
 import { QueryWeeklyKpisDto } from './dto/query-weekly-kpis.dto';
-import { CandidateFinalResultEnum, CandidateStatusEnum, ContactAttemptEnum } from './enums';
+import { CandidateOverallStatusEnum, CandidateStatusEnum, ContactAttemptEnum } from './enums';
 import { HrUser } from '../common/current-user';
 import { deleteCandidateTrackerS3File } from '../common/aws-services.client';
 
@@ -24,11 +24,12 @@ import { deleteCandidateTrackerS3File } from '../common/aws-services.client';
  * contactAttempt" que paso antes de esta generalizacion (2026-09-22).
  */
 const TRACKED_FIELDS: CandidateTrackerHistoryField[] = [
-  'status', 'result', 'inPersonInterviewResult', 'inPersonInterviewNotes', 'finalResult',
+  'status', 'result', 'inPersonInterviewResult', 'inPersonInterviewNotes', 'candidateStatus',
+  'hrInterviewScheduledAt', 'hrInterviewNotes', 'inPersonInterviewScheduledAt',
   'contactAttempt', 'recruiter', 'department', 'source',
   'position', 'location', 'typeOfStaff', 'employmentType', 'interviewType',
   'englishInterview', 'phoneNumber', 'email', 'interviewScheduledAt',
-  'interviewCompletedAt', 'contactDate', 'nextFollowUpDate', 'country', 'observations', 'interviewFeedback',
+  'interviewCompletedAt', 'contactDate', 'nextFollowUpDate', 'country', 'company', 'observations', 'interviewFeedback',
   'contactAttemptNotes', 'workReferences',
   // Checklist de Screening -- iban sin trackear desde el arranque del
   // modulo (bug encontrado 2026-09-22 al revisar el log generalizado: la
@@ -63,24 +64,37 @@ function toDateOnlyUTC(d: Date): string {
 }
 
 /**
- * `finalResult` es el desenlace DEFINITIVO del proceso (ver
- * CandidateFinalResultEnum): cuando esta seteado manda sobre `status` para
- * decidir si el candidato fue contratado. Sin finalResult, se cae al status
- * ('Hired'), como antes. Mantener alineado con
+ * `candidateStatus` (antes Final Result) es el desenlace/etapa DEFINITIVO del
+ * proceso: cuando esta seteado manda sobre `status` para decidir si el
+ * candidato fue contratado. Sin candidateStatus, se cae al status ('Hired'),
+ * como antes. Mantener alineado con
  * nova-one-frontend/src/utils/Hr/CandidateTracker/candidate_tracker_metrics.js.
  */
 function isHired(c: CandidateTracker): boolean {
-  return c.finalResult ? c.finalResult === CandidateFinalResultEnum.SuccessfullyHired : c.status === CandidateStatusEnum.Hired;
+  return c.candidateStatus ? c.candidateStatus === CandidateOverallStatusEnum.Hired : c.status === CandidateStatusEnum.Hired;
 }
 
-/** finalResult que implican que el candidato ya paso las entrevistas (hubo
- * oferta, o ya fue contratado / entro a entrenamiento). */
-const FINAL_RESULTS_PAST_INTERVIEWS = new Set<CandidateFinalResultEnum>([
-  CandidateFinalResultEnum.SuccessfullyHired,
-  CandidateFinalResultEnum.FailedTraining,
-  CandidateFinalResultEnum.OfferDeclined,
-  CandidateFinalResultEnum.CompensationNotAccepted,
-  CandidateFinalResultEnum.AcceptedAnotherOpportunity,
+/** candidateStatus que implican que el candidato ya paso las entrevistas
+ * (oferta, documentos, onboarding, entrenamiento, contratado o desenlaces
+ * posteriores a la oferta/entrenamiento). Supuesto 2026-11-27: la lista nueva
+ * no trae definicion de KPIs; ajustar aqui si HR la cambia. */
+const CANDIDATE_STATUSES_PAST_INTERVIEWS = new Set<CandidateOverallStatusEnum>([
+  CandidateOverallStatusEnum.PassedAllRequiredInterviews,
+  CandidateOverallStatusEnum.ForJobOffer,
+  CandidateOverallStatusEnum.OfferSentAwaitingResponse,
+  CandidateOverallStatusEnum.OfferAccepted,
+  CandidateOverallStatusEnum.NextStepsEmailSent,
+  CandidateOverallStatusEnum.AwaitingRequiredDocuments,
+  CandidateOverallStatusEnum.PendingSosPaperwork,
+  CandidateOverallStatusEnum.OnboardingInProgress,
+  CandidateOverallStatusEnum.ReadyForTraining,
+  CandidateOverallStatusEnum.TrainingInProgress,
+  CandidateOverallStatusEnum.PassedTraining,
+  CandidateOverallStatusEnum.Hired,
+  CandidateOverallStatusEnum.FailedTraining,
+  CandidateOverallStatusEnum.OfferDeclined,
+  CandidateOverallStatusEnum.CompensationNotAccepted,
+  CandidateOverallStatusEnum.AcceptedAnotherOpportunity,
 ]);
 
 @Injectable()
@@ -109,6 +123,12 @@ export class CandidateTrackerService {
     }
     if (dto.interviewScheduledAt !== undefined) {
       entity.interviewScheduledAt = this.normalizeDateOnly(dto.interviewScheduledAt);
+    }
+    if (dto.hrInterviewScheduledAt !== undefined) {
+      entity.hrInterviewScheduledAt = this.normalizeDateOnly(dto.hrInterviewScheduledAt);
+    }
+    if (dto.inPersonInterviewScheduledAt !== undefined) {
+      entity.inPersonInterviewScheduledAt = this.normalizeDateOnly(dto.inPersonInterviewScheduledAt);
     }
     if (dto.interviewCompletedAt !== undefined) {
       entity.interviewCompletedAt = this.normalizeDateOnly(dto.interviewCompletedAt);
@@ -200,7 +220,7 @@ export class CandidateTrackerService {
     } else if (q.result) {
       qb.andWhere('ct.result = :result', { result: q.result });
     }
-    if (q.finalResult) qb.andWhere('ct.finalResult = :finalResult', { finalResult: q.finalResult });
+    if (q.candidateStatus) qb.andWhere('ct.candidateStatus = :candidateStatus', { candidateStatus: q.candidateStatus });
     if (q.source) qb.andWhere('ct.source = :source', { source: q.source });
     if (q.recruiter?.trim()) {
       qb.andWhere('LOWER(ct.recruiter) = :recruiter', { recruiter: q.recruiter.trim().toLowerCase() });
@@ -209,11 +229,11 @@ export class CandidateTrackerService {
       qb.andWhere('LOWER(ct.department) = :department', { department: q.department.trim().toLowerCase() });
     }
     if (q.location?.trim()) {
-      qb.andWhere('LOWER(ct.location) = :location', { location: q.location.trim().toLowerCase() });
+      qb.andWhere('(LOWER(ct.location) = :location OR LOWER(ct.country) = :location)', {
+        location: q.location.trim().toLowerCase(),
+      });
     }
-    if (q.country?.trim()) {
-      qb.andWhere('LOWER(ct.country) = :country', { country: q.country.trim().toLowerCase() });
-    }
+    if (q.company) qb.andWhere('ct.company = :company', { company: q.company });
     // createdAt es un instante: el dia elegido se interpreta en hora de
     // Chicago (ver BUSINESS_TIMEZONE).
     if (q.dateFrom) {
@@ -272,6 +292,12 @@ export class CandidateTrackerService {
     }
     if (patch.interviewScheduledAt !== undefined) {
       patch.interviewScheduledAt = this.normalizeDateOnly(patch.interviewScheduledAt);
+    }
+    if (patch.hrInterviewScheduledAt !== undefined) {
+      patch.hrInterviewScheduledAt = this.normalizeDateOnly(patch.hrInterviewScheduledAt);
+    }
+    if (patch.inPersonInterviewScheduledAt !== undefined) {
+      patch.inPersonInterviewScheduledAt = this.normalizeDateOnly(patch.inPersonInterviewScheduledAt);
     }
     if (patch.interviewCompletedAt !== undefined) {
       patch.interviewCompletedAt = this.normalizeDateOnly(patch.interviewCompletedAt);
@@ -473,11 +499,11 @@ export class CandidateTrackerService {
    *   se mueve manualmente hacia atras en el status, no se recalcula con
    *   retroactividad porque no es un log de eventos, ver limitacion en
    *   candidate_tracker_status_history para eso).
-   * - Contratados: finalResult = 'Successfully Hired' o, si no hay finalResult,
-   *   status = 'Hired'. Pendientes: status = 'Pending' (sin finalResult).
-   *   Aprobados tambien cuenta los finalResult que implican entrevistas
+   * - Contratados: candidateStatus = 'Hired' o, si no hay candidateStatus,
+   *   status = 'Hired'. Pendientes: status = 'Pending' (o candidateStatus = 'Pending Evaluation').
+   *   Aprobados tambien cuenta los candidateStatus que implican entrevistas
    *   superadas (oferta hecha / contratado). Revisado 2026-11-20: antes
-   *   ignoraban finalResult.
+   *   ignoraban el desenlace final.
    * - Filtros: acepta los mismos que la tabla (applyFilters). Con dateFrom y
    *   dateTo (juntos) la cohorte es ese rango de registro en vez de la semana.
    *   No-show: status = 'No Show'. (Desde 2026-09-22 estos valores viven en
@@ -572,12 +598,16 @@ export class CandidateTrackerService {
     const contactados = active.filter((c) => c.contactAttempt && c.contactAttempt !== ContactAttemptEnum.NotYetContacted).length;
     const entrevistasProgramadas = active.filter((c) => !!c.interviewScheduledAt).length;
     const entrevistasRealizadas = active.filter((c) => !!c.interviewCompletedAt).length;
-    const noShow = active.filter((c) => c.status === CandidateStatusEnum.NoShow).length;
+    const noShow = active.filter(
+      (c) => c.candidateStatus === CandidateOverallStatusEnum.NoShow || c.status === CandidateStatusEnum.NoShow,
+    ).length;
     const aprobados = active.filter(
-      (c) => APPROVED_OR_LATER.includes(c.status) || (!!c.finalResult && FINAL_RESULTS_PAST_INTERVIEWS.has(c.finalResult)),
+      (c) => APPROVED_OR_LATER.includes(c.status) || (!!c.candidateStatus && CANDIDATE_STATUSES_PAST_INTERVIEWS.has(c.candidateStatus)),
     ).length;
     const contratados = active.filter(isHired).length;
-    const pendientes = active.filter((c) => !c.finalResult && c.status === CandidateStatusEnum.Pending).length;
+    const pendientes = active.filter(
+      (c) => c.candidateStatus === CandidateOverallStatusEnum.PendingEvaluation || (!c.candidateStatus && c.status === CandidateStatusEnum.Pending),
+    ).length;
 
     const pct = (num: number, den: number) => (den > 0 ? Math.round((num / den) * 1000) / 10 : 0);
 

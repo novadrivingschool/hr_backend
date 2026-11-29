@@ -131,34 +131,55 @@ export enum CandidateResultEnum {
 }
 
 /**
- * Resultado definitivo del proceso completo ("result final final"), pedido
- * por Javier (IT) 2026-09-22 -- va en una seccion propia AL FINAL del
- * formulario, despues de In-Person Interview. Es un campo DISTINTO de:
- *  - `result` (arriba): resultado de la entrevista de HR, solo Passed/Failed.
- *  - `inPersonInterviewResult` (ver entity): resultado de la entrevista
- *    presencial, tambien Passed/Failed, seccion propia.
- *  - `status` (CandidateStatusEnum): etapa/pipeline interno del candidato.
- *
- * OJO: 9 de estos 11 valores (todos menos Passed/Failed) son literalmente
- * los mismos que se movieron A `status` en la migracion
- * 1790800000000-MoveResultValuesToCandidateTrackerStatus.ts (mismo dia).
- * Se deja asi porque Javier lo pidio explicitamente como campo nuevo y
- * separado -- implica que un candidato puede terminar con, por ejemplo,
- * status = 'Rejected by HR' Y finalResult = 'Rejected by HR' al mismo
- * tiempo (mismo dato en dos columnas). Si mas adelante se decide que
- * `status` deje de usarse para el desenlace final, hace falta otra
- * migracion para retirar esos valores de CandidateStatusEnum.
+ * "Candidate Status" (2026-11-27, Javier): reemplaza al antiguo Final Result
+ * (CandidateFinalResultEnum, eliminado). Va en una seccion propia al final del
+ * formulario y es DISTINTO de `status` (pipeline interno historico). Se guarda
+ * en `candidate_trackers.candidateStatus` como varchar, no como enum de
+ * Postgres, para poder ajustar la lista sin migraciones de enum.
  */
-export enum CandidateFinalResultEnum {
-  RejectedByHr = 'Rejected by HR',
-  RejectedByManagement = 'Rejected by Management',
-  FailedInterview = 'Failed Interview',
+export enum CandidateOverallStatusEnum {
+  ToContact = 'To Contact',
+  ContactedAwaitingResponse = 'Contacted – Awaiting Response',
+  ForEnglishInterview = 'For English Interview',
+  ForHrInterview = 'For HR Interview',
+  ForInPersonInterview = 'For In-Person Interview',
+  ForManagementInterview = 'For Management Interview',
+  PendingEvaluation = 'Pending Evaluation',
+  PassedAllRequiredInterviews = 'Passed All Required Interviews',
+  ForJobOffer = 'For Job Offer',
+  OfferSentAwaitingResponse = 'Offer Sent – Awaiting Response',
+  OfferAccepted = 'Offer Accepted',
+  NextStepsEmailSent = 'Next Steps Email Sent',
+  AwaitingRequiredDocuments = 'Awaiting Required Documents',
+  PendingSosPaperwork = 'Pending SOS Paperwork',
+  OnboardingInProgress = 'Onboarding in Progress',
+  ReadyForTraining = 'Ready for Training',
+  TrainingInProgress = 'Training in Progress',
+  PassedTraining = 'Passed Training',
+  Hired = 'Hired',
+  OnHold = 'On Hold',
+  Unresponsive = 'Unresponsive',
+  NoShow = 'No Show',
   NotQualified = 'Not Qualified',
-  CandidateWithdrew = 'Candidate Withdrew',
-  OfferDeclined = 'Offer Declined',
+  FailedEnglishInterview = 'Failed English Interview',
+  FailedHrInterview = 'Failed HR Interview',
+  FailedInPersonInterview = 'Failed In-Person Interview',
+  FailedManagementInterview = 'Failed Management Interview',
+  FailedTraining = 'Failed Training',
+  NotInterested = 'Not Interested',
   CompensationNotAccepted = 'Compensation Not Accepted',
   AcceptedAnotherOpportunity = 'Accepted Another Opportunity',
-  SuccessfullyHired = 'Successfully Hired',
-  FailedTraining = 'Failed Training',
+  ApplicationWithdrawn = 'Application Withdrawn',
+  OfferDeclined = 'Offer Declined',
+  RejectedByRecruitmentManagement = 'Rejected by Recruitment/Management',
 }
 
+/**
+ * Empresa a la que pertenece el candidato (filtro/campo "Company"). Lista
+ * fija de dos valores (2026-11-25, Javier): Nova Driving School y
+ * V-Outsourcing.
+ */
+export enum CandidateCompanyEnum {
+  NovaDrivingSchool = 'Nova Driving School',
+  VOutsourcing = 'V-Outsourcing',
+}

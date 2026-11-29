@@ -10,7 +10,7 @@ import {
   CandidateSourceEnum,
   CandidateStatusEnum,
   CandidateResultEnum,
-  CandidateFinalResultEnum,
+  CandidateOverallStatusEnum,
   EnglishInterviewResultEnum,
   InterviewTypeEnum,
   EmploymentTypeEnum,
@@ -103,6 +103,12 @@ export class CandidateTracker {
    * formulario es el campo "Address". */
   @Column({ type: 'varchar', length: 160, nullable: true })
   country: string | null;
+
+  /** Empresa del candidato: 'Nova Driving School' | 'V-Outsourcing' (ver
+   * CandidateCompanyEnum en ../enums.ts). Texto, no enum de Postgres. */
+  @Index()
+  @Column({ type: 'varchar', length: 60, nullable: true })
+  company: string | null;
 
   /** Seccion "Contact Attempt" del formulario, arriba de Screening -- ver
    * ContactAttemptEnum en ../enums.ts para el detalle de cada opcion. */
@@ -208,8 +214,8 @@ export class CandidateTracker {
   status: CandidateStatusEnum;
 
   /** Resultado de la entrevista de HR -- vive en la seccion "Interview"
-   * del formulario (ver comentario de CandidateFinalResultEnum en enums.ts
-   * para como se relaciona con inPersonInterviewResult/finalResult). */
+   * del formulario (ver comentario de CandidateOverallStatusEnum en enums.ts
+   * para como se relaciona con inPersonInterviewResult/candidateStatus). */
   @Index()
   @Column({ type: 'enum', enum: CandidateResultEnum, enumName: 'candidate_tracker_result', nullable: true })
   result: CandidateResultEnum | null;
@@ -225,16 +231,23 @@ export class CandidateTracker {
   @Column({ type: 'text', nullable: true })
   inPersonInterviewNotes: string | null;
 
-  /** Resultado definitivo del proceso completo, seccion propia al final del
-   * formulario -- ver comentario de CandidateFinalResultEnum en enums.ts. */
+  /** Fecha agendada de la entrevista de HR y de la presencial, y notas de la
+   * entrevista de HR. Mismo manejo `date` (YYYY-MM-DD) que interviewScheduledAt. */
+  @Column({ type: 'date', nullable: true, default: null })
+  hrInterviewScheduledAt: string | null;
+
+  @Column({ type: 'text', nullable: true })
+  hrInterviewNotes: string | null;
+
+  @Column({ type: 'date', nullable: true, default: null })
+  inPersonInterviewScheduledAt: string | null;
+
+  /** Candidate Status (2026-11-27): reemplaza a Final Result, seccion propia
+   * al final del formulario -- ver CandidateOverallStatusEnum en enums.ts.
+   * varchar, no enum de Postgres. */
   @Index()
-  @Column({
-    type: 'enum',
-    enum: CandidateFinalResultEnum,
-    enumName: 'candidate_tracker_final_result',
-    nullable: true,
-  })
-  finalResult: CandidateFinalResultEnum | null;
+  @Column({ type: 'varchar', length: 60, nullable: true })
+  candidateStatus: CandidateOverallStatusEnum | null;
 
   /** Notas generales del candidato -- NO exclusivas de In-Person Interview.
    * Relabeled 2026-09-22: el campo/columna no cambio, solo el label en el

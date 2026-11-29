@@ -13,11 +13,12 @@ import {
   CandidateSourceEnum,
   CandidateStatusEnum,
   CandidateResultEnum,
-  CandidateFinalResultEnum,
+  CandidateOverallStatusEnum,
   EnglishInterviewResultEnum,
   InterviewTypeEnum,
   EmploymentTypeEnum,
   ContactAttemptEnum,
+  CandidateCompanyEnum,
 } from '../enums';
 
 export class CreateCandidateTrackerDto {
@@ -96,6 +97,10 @@ export class CreateCandidateTrackerDto {
   @IsString()
   @MaxLength(160)
   country?: string | null;
+
+  @IsOptional()
+  @IsEnum(CandidateCompanyEnum)
+  company?: CandidateCompanyEnum | null;
 
   @IsOptional()
   @IsEnum(ContactAttemptEnum)
@@ -218,10 +223,24 @@ export class CreateCandidateTrackerDto {
   @IsString()
   inPersonInterviewNotes?: string | null;
 
-  /** Resultado definitivo del proceso, seccion final. */
   @IsOptional()
-  @IsEnum(CandidateFinalResultEnum)
-  finalResult?: CandidateFinalResultEnum | null;
+  @IsString()
+  hrInterviewNotes?: string | null;
+
+  @IsOptional()
+  @IsString()
+  @Matches(/^$|^\d{4}-\d{2}-\d{2}$/, { message: 'hrInterviewScheduledAt debe tener el formato YYYY-MM-DD' })
+  hrInterviewScheduledAt?: string | null;
+
+  @IsOptional()
+  @IsString()
+  @Matches(/^$|^\d{4}-\d{2}-\d{2}$/, { message: 'inPersonInterviewScheduledAt debe tener el formato YYYY-MM-DD' })
+  inPersonInterviewScheduledAt?: string | null;
+
+  /** Candidate Status (reemplaza a Final Result), seccion final. */
+  @IsOptional()
+  @IsEnum(CandidateOverallStatusEnum)
+  candidateStatus?: CandidateOverallStatusEnum | null;
 
   @IsOptional()
   @IsString()

@@ -4,7 +4,8 @@ import {
   CandidateSourceEnum,
   CandidateStatusEnum,
   CandidateResultEnum,
-  CandidateFinalResultEnum,
+  CandidateOverallStatusEnum,
+  CandidateCompanyEnum,
 } from '../enums';
 
 export class QueryCandidateTrackerDto {
@@ -21,11 +22,10 @@ export class QueryCandidateTrackerDto {
   @IsEnum(CandidateResultEnum)
   result?: CandidateResultEnum;
 
-  /** Resultado definitivo (seccion final del formulario, distinto de
-   * `result`/entrevista de HR). */
+  /** Candidate Status (reemplaza a Final Result). */
   @IsOptional()
-  @IsEnum(CandidateFinalResultEnum)
-  finalResult?: CandidateFinalResultEnum;
+  @IsEnum(CandidateOverallStatusEnum)
+  candidateStatus?: CandidateOverallStatusEnum;
 
   @IsOptional()
   @IsEnum(CandidateSourceEnum)
@@ -39,17 +39,18 @@ export class QueryCandidateTrackerDto {
   @IsString()
   department?: string;
 
-  /** Office (sucursal): candidate_trackers.location, match exacto sin
-   * distinguir mayusculas. */
+  /** Location (filtro unificado Office + Country, 2026-11-25): match exacto
+   * sin distinguir mayusculas contra candidate_trackers.location (office) O
+   * candidate_trackers.country, sin importar el tipo del catalogo. */
   @IsOptional()
   @IsString()
   location?: string;
 
-  /** Pais del candidato: candidate_trackers.country, match exacto sin
-   * distinguir mayusculas. */
+  /** Empresa: candidate_trackers.company ('Nova Driving School' |
+   * 'V-Outsourcing'). */
   @IsOptional()
-  @IsString()
-  country?: string;
+  @IsEnum(CandidateCompanyEnum)
+  company?: CandidateCompanyEnum;
 
   /** Filtra por candidate_trackers.createdAt (YYYY-MM-DD, inclusive). Sin
    * dateTo, se toma hasta hoy; sin dateFrom, desde el primer registro. */
