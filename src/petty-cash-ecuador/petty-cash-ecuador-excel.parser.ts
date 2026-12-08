@@ -132,6 +132,7 @@ export function parseVoucherTypeText(text: string): VoucherType | null {
   if (/^captura/.test(n)) return 'SCREENSHOT';
   if (/^nota de venta/.test(n)) return 'SALES_NOTE';
   if (/^comprobante interno/.test(n)) return 'INTERNAL_VOUCHER';
+  if (/^comprobante (de )?banco/.test(n)) return 'BANK_VOUCHER'; // 2026-12-07 Javier
   if (/^(sin comprobante|sin documento|vale)/.test(n)) return 'NO_VOUCHER';
   return null;
 }

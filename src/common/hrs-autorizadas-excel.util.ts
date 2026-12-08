@@ -17,6 +17,7 @@ export interface HaPart {
   h: string // horas ya formateadas (lo que muestra la UI)
   bg: string // color de fondo (hex sin '#')
   color: string // color de texto (hex sin '#')
+  notCounted?: boolean // Extra Hours con Effective Date fuera del período: se muestra pero NO se paga en este payroll
 }
 export interface HaCell {
   off?: boolean // true → celda gris "Off"
@@ -34,6 +35,7 @@ export interface HaRow {
   nova: string
   vout: string
   extra: string
+  extraCarried?: string // Extra Hours de otro período que se pagan en este (ya incluidas en Total)
   timeOff: string
   outage: string
   total: string
@@ -208,7 +210,8 @@ export async function buildHrsAutorizadasExcel(p: HrsAutorizadasPayload): Promis
       const width = sub[d]
       const c2 = c1 + width - 1
       const cell = row.cells?.[d] || { parts: [] }
-      const parts = cell.parts || []
+      // Extra Hours con Effective Date fuera del período: "⚠ h" en naranja (no se paga en este payroll).
+      const parts = (cell.parts || []).map((pt) => (pt.notCounted ? { ...pt, h: `⚠ ${pt.h}`, color: 'E65100' } : pt))
 
       if (parts.length === 0) {
         // Sin shifts → "Off" (gris) o vacío (fondo de fila). Merge a lo ancho del día.
@@ -272,7 +275,20 @@ export async function buildHrsAutorizadasExcel(p: HrsAutorizadasPayload): Promis
     sumCell(0, row.auth, 'FFE8F5E9', 'FF2E7D32')
     sumCell(1, row.nova, 'FFFFF2CC', 'FF7D5A00')
     sumCell(2, row.vout, 'FFD0B4F5', 'FF4A1F8C')
-    sumCell(3, row.extra, 'FFA8D8EA', 'FF1A5276')
+    {
+      // Extra Hours = las del período + las de otro período que se pagan en este (mismo criterio que Total).
+      const ownExtra = num(row.extra) ?? 0
+      const carriedExtra = num(row.extraCarried ?? '') ?? 0
+      const extraC = ws.getCell(exRow, sumStart + 3)
+      extraC.value = ownExtra + carriedExtra > 0 ? ownExtra + carriedExtra : null
+      fill(extraC, 'FFA8D8EA')
+      font(extraC, { bold: true, color: carriedExtra > 0 ? 'FFE65100' : 'FF1A5276' })
+      align(extraC)
+      extraC.border = thin()
+      if (carriedExtra > 0) {
+        extraC.note = `Incluye ${carriedExtra} hrs de Extra Hours de OTRO payroll que se pagan en este (Effective Date dentro del período).`
+      }
+    }
     sumCell(4, row.timeOff, 'FFEA9999', 'FF7F1F1F')
     sumCell(5, row.outage, 'FFFFCC80', 'FFE65100')
 

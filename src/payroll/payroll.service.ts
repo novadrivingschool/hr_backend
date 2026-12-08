@@ -1,6 +1,6 @@
 import { Injectable, InternalServerErrorException, BadRequestException, UnauthorizedException } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { Between, In, Repository } from 'typeorm';
+import { Between, In, IsNull, Repository } from 'typeorm';
 import { Employee } from '../employees/entities/employee.entity';
 import { ScheduleEvent } from 'src/schedule_event/entities/schedule_event.entity';
 import { Timesheet } from './entities/timesheet.entity';
@@ -1211,12 +1211,28 @@ export class PayrollService {
       const employeeNumbers = employees.map((e) => e.employee_number);
       if (!employeeNumbers.length) return [];
 
+      // Extra Hours se asignan al período por COALESCE(effective_date, date): si tienen
+      // fecha efectiva cuenta SOLO si cae en el rango (aunque se hayan hecho antes/después);
+      // sin fecha efectiva, por la fecha del evento como siempre. Time Off sigue por date.
       const events = await this.scheduleEventRepository.find({
-        where: {
-          date: Between(start_date, end_date),
-          register: In([RegisterEnum.TIME_OFF_REQUEST, RegisterEnum.EXTRA_HOURS]),
-          schedule: { employee_number: In(employeeNumbers) },
-        },
+        where: [
+          {
+            date: Between(start_date, end_date),
+            register: RegisterEnum.TIME_OFF_REQUEST,
+            schedule: { employee_number: In(employeeNumbers) },
+          },
+          {
+            date: Between(start_date, end_date),
+            effective_date: IsNull(),
+            register: RegisterEnum.EXTRA_HOURS,
+            schedule: { employee_number: In(employeeNumbers) },
+          },
+          {
+            effective_date: Between(start_date, end_date),
+            register: RegisterEnum.EXTRA_HOURS,
+            schedule: { employee_number: In(employeeNumbers) },
+          },
+        ],
         relations: ['schedule'],
       });
 
@@ -1238,6 +1254,8 @@ export class PayrollService {
             start: string;
             end: string;
             total_hours: number;
+            effective_date: string | null;
+            from_other_period: boolean;
           }>;
         }
       > = {};
@@ -1283,6 +1301,8 @@ export class PayrollService {
             start: formattedStart,
             end: formattedEnd,
             total_hours: Number(rawHours.toFixed(2)),
+            effective_date: event.effective_date ?? null,
+            from_other_period: event.date < start_date || event.date > end_date,
           });
         }
       }
@@ -1519,12 +1539,15 @@ export class PayrollService {
           schedule_details,
         );
 
+        // El rate se resuelve con la fecha de PAGO (effective_date, que siempre cae en el
+        // período); la fecha mostrada sigue siendo la de cuando se trabajó.
+        const extraDetailsForRate = eventsByEmployee[employeeNumber]?.extraHoursDetails ?? [];
         const enrichedExtraHoursDetails = this.enrichEventDetailsWithRate(
-          eventsByEmployee[employeeNumber]?.extraHoursDetails ?? [],
+          extraDetailsForRate.map((d) => ({ ...d, date: d.effective_date ?? d.date })),
           rawRates,
           metrics.daily_details || [],
           schedule_details,
-        );
+        ).map((d, i) => ({ ...d, date: extraDetailsForRate[i].date }));
 
         const enrichedHolidays = this.enrichHolidaysWithRate(
           holidaysNormalized,
@@ -2960,12 +2983,26 @@ export class PayrollService {
       masterSchedules.map((s) => [s.employee_number, s]),
     );
 
+    // Extra Hours: período por COALESCE(effective_date, date) (ver nota en el otro query).
     const events = await this.scheduleEventRepository.find({
-      where: {
-        date: Between(start_date, end_date),
-        register: In([RegisterEnum.TIME_OFF_REQUEST, RegisterEnum.EXTRA_HOURS, RegisterEnum.HOLIDAY_WORK]),
-        schedule: { employee_number: In(employeeNumbers) },
-      },
+      where: [
+        {
+          date: Between(start_date, end_date),
+          register: In([RegisterEnum.TIME_OFF_REQUEST, RegisterEnum.HOLIDAY_WORK]),
+          schedule: { employee_number: In(employeeNumbers) },
+        },
+        {
+          date: Between(start_date, end_date),
+          effective_date: IsNull(),
+          register: RegisterEnum.EXTRA_HOURS,
+          schedule: { employee_number: In(employeeNumbers) },
+        },
+        {
+          effective_date: Between(start_date, end_date),
+          register: RegisterEnum.EXTRA_HOURS,
+          schedule: { employee_number: In(employeeNumbers) },
+        },
+      ],
       relations: ['schedule'],
     });
 
@@ -2973,7 +3010,7 @@ export class PayrollService {
       timeOffHours: number; extraHours: number;
       timeOffCount: number; extraHoursCount: number;
       timeOffDetails: Array<{ date: string; start: string; end: string; total_hours: number; will_make_up_hours: boolean; deducted_hours: number }>;
-      extraHoursDetails: Array<{ date: string; start: string; end: string; total_hours: number }>;
+      extraHoursDetails: Array<{ date: string; start: string; end: string; total_hours: number; effective_date: string | null; from_other_period: boolean }>;
       // Horas reales de eventos "Holiday Work" (guardia de holiday — ver
       // AddHolidayWorkToRegisterEnum) por fecha. A diferencia de timeOffHours/
       // extraHours (totales del período) esto vive por día: son las horas que
@@ -3032,7 +3069,11 @@ export class PayrollService {
         const appliedExtra = h > 8 ? h - 1 : h;
         eventsByEmployee[n].extraHours += appliedExtra;
         eventsByEmployee[n].extraHoursCount += 1;
-        eventsByEmployee[n].extraHoursDetails.push({ date: ev.date, start: fStart, end: fEnd, total_hours: Number(appliedExtra.toFixed(2)) });
+        eventsByEmployee[n].extraHoursDetails.push({
+          date: ev.date, start: fStart, end: fEnd, total_hours: Number(appliedExtra.toFixed(2)),
+          effective_date: ev.effective_date ?? null,
+          from_other_period: ev.date < start_date || ev.date > end_date,
+        });
       }
     }
 
@@ -3468,13 +3509,15 @@ export class PayrollService {
       });
 
       const enrichedExtraHours = (eventsByEmployee[employeeNumber]?.extraHoursDetails ?? []).map((detail) => {
+        // rate de la fecha de PAGO (effective_date, siempre dentro del período); `date` queda la trabajada
+        const rateDate = detail.effective_date ?? detail.date;
         const internalRate = isHourlyIncome
-          ? getRateForDay(detail.date)
-          : (correctedTotalAuthorizedHours > 0 ? getRateForDay(detail.date) / correctedTotalAuthorizedHours : 0);
+          ? getRateForDay(rateDate)
+          : (correctedTotalAuthorizedHours > 0 ? getRateForDay(rateDate) / correctedTotalAuthorizedHours : 0);
         return {
           ...detail,
-          has_rate: hasRateForDay(detail.date),
-          rate_period: periodInfoForDay(detail.date),
+          has_rate: hasRateForDay(rateDate),
+          rate_period: periodInfoForDay(rateDate),
           internal_rate_per_hour: internalRate,
           calculated_total: round(detail.total_hours * internalRate),
         };
@@ -3642,7 +3685,7 @@ export class PayrollService {
       const baseUrl = process.env.ACCOUNTING_API;
       // Hacemos el fetch al endpoint filter que me pasaste
       const { data } = await axios.get<any[]>(`${baseUrl}/advanced-request/filter`, {
-        params: { status: 'Processed', processed_from: start_date, processed_to: end_date },
+        params: { status: 'Processed', effective_from: start_date, effective_to: end_date },
         timeout: 8_000,
       });
 
@@ -3669,7 +3712,8 @@ export class PayrollService {
           amount: Number(amountNum.toFixed(2)),
           payment_type: req.payment_type,
           processed_date: req.processed_status?.date,
-          processed_time: req.processed_status?.time
+          processed_time: req.processed_status?.time,
+          effective_date: req.processed_status?.effective_date || req.processed_status?.date,
         });
       }
       return byEmployee;

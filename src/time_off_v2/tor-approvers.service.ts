@@ -76,6 +76,36 @@ export class TorApproversService {
     }));
   }
 
+  /**
+   * De la lista «TOR notifications», solo quienes comparten algún DEPTO con el solicitante (los DEPTOS actuales del empleado en `multi_department`).
+   * Misma regla que la etapa 1 de tor-access: un miembro de la lista solo actúa (y solo se le avisa) por los TOR de su DEPTO.
+   * Si falla la consulta o el solicitante no tiene DEPTO, devuelve [] (no se avisa a toda la lista por error).
+   */
+  async filterByDepartments(list: TimeOffRecipientObj[], departments: string[]): Promise<TimeOffRecipientObj[]> {
+    const deptsNorm = (departments ?? []).map(norm).filter(Boolean);
+    const numbers = [...new Set(list.map((o) => String(o.employee_number ?? '')).filter(Boolean))];
+    if (!deptsNorm.length || !numbers.length) return [];
+    try {
+      const rows = await this.employeeRepo
+        .createQueryBuilder('e')
+        .select(['e.id', 'e.employee_number', 'e.multi_department'])
+        .where('e.employee_number IN (:...numbers)', { numbers })
+        .getMany();
+      const toArr = (v: unknown): string[] => {
+        if (Array.isArray(v)) return v.map(String);
+        if (typeof v === 'string' && v.trim().startsWith('[')) { try { const p = JSON.parse(v); return Array.isArray(p) ? p.map(String) : []; } catch { return []; } }
+        return v ? [String(v)] : [];
+      };
+      const allowed = new Set(
+        rows.filter((r) => toArr((r as any).multi_department).map(norm).some((d) => deptsNorm.includes(d))).map((r) => String(r.employee_number)),
+      );
+      return list.filter((o) => allowed.has(String(o.employee_number ?? '')));
+    } catch (err: any) {
+      this.logger.warn(`[filterByDepartments] failed: ${err?.message}`);
+      return [];
+    }
+  }
+
   /** Aprobadores a avisar al CREAR un TOR del empleado con esos departamentos. Nunca lanza. */
   async resolveForCreate(employeeDepartments: string[]): Promise<TorApprovers> {
     const safe = async (label: string, fn: () => Promise<TimeOffRecipientObj[]>) => {

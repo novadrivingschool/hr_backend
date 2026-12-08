@@ -520,7 +520,9 @@ export function buildSummaryEmployeeHtml(emp: any): string {
                   <tbody>
                     ${extraHoursDetails.map((d: any) => `
                       <tr>
-                        <td class="nowrap">${esc(d?.date)}</td>
+                        <td class="nowrap">${esc(d?.date)}${d?.from_other_period
+                          ? `<br><span style="color:#E65100;font-size:9px;font-weight:600">&#9888; Other payroll &rarr; paid here (Eff. ${esc(d?.effective_date)})</span>`
+                          : (d?.effective_date ? `<br><span style="color:#2E7D32;font-size:9px">Worked this period &middot; Eff. ${esc(d?.effective_date)}</span>` : '')}</td>
                         <td>${rateTag(d)}</td>
                         <td class="text-right">${fmtHours(d?.total_hours)}</td>
                         <td class="text-right ${moneyClass(d?.calculated_total, 'green')}">${fmtMoney(d?.calculated_total)}</td>
@@ -584,13 +586,14 @@ export function buildSummaryEmployeeHtml(emp: any): string {
             <div class="box box-orange mt-12">
               <div class="box-title">💸 Advanced Requests</div>
               <table>
-                <thead><tr><th>Date</th><th>Payment Type</th><th>Processed</th><th class="text-right">Amount</th></tr></thead>
+                <thead><tr><th>Date</th><th>Payment Type</th><th>Processed</th><th>Effective</th><th class="text-right">Amount</th></tr></thead>
                 <tbody>
                   ${advancedDetails.map((d: any) => `
                     <tr>
                       <td class="nowrap">${esc(d?.date)}</td>
                       <td>${esc(d?.payment_type || '—')}</td>
                       <td class="nowrap">${esc([d?.processed_date, d?.processed_time].filter(Boolean).join(' ') || '—')}</td>
+                      <td class="nowrap">${esc(d?.effective_date || '—')}</td>
                       <td class="text-right ${moneyClass(d?.amount, 'red')}">${fmtMoney(d?.amount)}</td>
                     </tr>
                   `).join('')}

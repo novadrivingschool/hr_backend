@@ -570,6 +570,8 @@ export class EmployeeScheduleService {
       strict: boolean;
       isFixed: true;
     }>;
+    /** Extra Hours hechas FUERA del rango pero con effective_date DENTRO (se pagan en este payroll). */
+    extra_hours_carried_in: Array<Record<string, any>>;
     meta: {
       total_employees: number;
       total_events: number;
@@ -684,6 +686,7 @@ export class EmployeeScheduleService {
           employees: [],
           events: [],
           fixed: [],
+          extra_hours_carried_in: [],
           meta: {
             total_employees: 0,
             total_events: 0,
@@ -793,6 +796,7 @@ export class EmployeeScheduleService {
           reason: e.reason,
           uuid_tor: e.uuid_tor,
           uuid_extra_hours: e.uuid_extra_hours,
+          effective_date: e.effective_date ?? null,
           strict: e.strict,
           includes_lunch: !!e.includes_lunch,
           is_paid: e.is_paid,
@@ -801,6 +805,34 @@ export class EmployeeScheduleService {
           approval_1: e.approval_1,
           approval_2: e.approval_2,
           customer: e.customer ?? null,
+          isFixed: false as const,
+        }));
+      }
+
+      // Extra Hours de OTRO período que se pagan en este (effective_date dentro del rango,
+      // fecha del evento fuera). No van en `events` para no pintarlas en el grid.
+      let extra_hours_carried_in: Array<Record<string, any>> = [];
+      if (isFixed !== true && (!register.length || register.includes(RegisterEnum.EXTRA_HOURS))) {
+        const carried = await this.eventRepo
+          .createQueryBuilder('event')
+          .innerJoinAndSelect('event.schedule', 'schedule')
+          .where('schedule.employee_number IN (:...employeeNumbers)', { employeeNumbers: candidateEmployeeNumbers })
+          .andWhere('event.register = :extra', { extra: RegisterEnum.EXTRA_HOURS })
+          .andWhere('event.effective_date BETWEEN :startDate AND :endDate', { startDate: start_date, endDate: end_date })
+          .andWhere('NOT (event.date BETWEEN :startDate AND :endDate)', { startDate: start_date, endDate: end_date })
+          .orderBy('event.date', 'ASC')
+          .getMany();
+        extra_hours_carried_in = carried.map(e => ({
+          id: e.id,
+          employee_number: e.schedule.employee_number,
+          register: e.register,
+          date: e.date,
+          effective_date: e.effective_date,
+          start: e.start,
+          end: e.end,
+          location: e.location,
+          uuid_extra_hours: e.uuid_extra_hours,
+          includes_lunch: !!e.includes_lunch,
           isFixed: false as const,
         }));
       }
@@ -925,6 +957,7 @@ export class EmployeeScheduleService {
         employees,
         events,
         fixed,
+        extra_hours_carried_in,
         meta: {
           total_employees: employees.length,
           total_events: events.length,
@@ -2610,6 +2643,19 @@ export class EmployeeScheduleService {
         deleted_recovery_hours: deletedRecoveryHours,
       };
     });
+  }
+
+  /** Guarda (o limpia con null) la fecha efectiva de pago en los eventos de un Extra Hours. */
+  async setEffectiveDateByUuidExtraHours(
+    uuid: string,
+    effectiveDate: string | null,
+  ): Promise<{ affected: number }> {
+    if (!uuid) throw new BadRequestException('uuid is required');
+    if (effectiveDate !== null && !/^\d{4}-\d{2}-\d{2}$/.test(effectiveDate)) {
+      throw new BadRequestException('effective_date must be YYYY-MM-DD or null');
+    }
+    const res = await this.eventRepo.update({ uuid_extra_hours: uuid }, { effective_date: effectiveDate });
+    return { affected: res.affected ?? 0 };
   }
 
   async deleteEventsByUuidExtraHours(

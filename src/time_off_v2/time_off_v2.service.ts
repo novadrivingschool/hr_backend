@@ -283,11 +283,14 @@ export class TimeOffV2Service {
     const management = pick(approvers.management);
     const hr = pick(approvers.hrCoordinators);
     const approverEmails = new Set([...coordinators, ...management, ...hr].map((o) => String(o.nova_email).trim().toLowerCase()));
-    const lista = registered.objects.filter((o) => {
+    // Lista «TOR notifications»: solo quienes comparten algún DEPTO con el solicitante (no toda la lista)
+    const listaScoped = await this.approvers.filterByDepartments(registered.objects, saved.employee_data?.multi_department ?? []);
+    const scopedNumbers = new Set(listaScoped.map((o) => String(o.employee_number ?? '')));
+    const lista = listaScoped.filter((o) => {
       const n = String(o.employee_number ?? '');
       return o.nova_email && !skip.has(n) && !skipEmails.has(email(o)) && !approverEmails.has(email(o));
     });
-    return { coordinators, management, hr, lista, listaNumbers: registered.numbers.filter((n) => !skip.has(String(n))) };
+    return { coordinators, management, hr, lista, listaNumbers: registered.numbers.filter((n) => scopedNumbers.has(String(n)) && !skip.has(String(n))) };
   }
 
   private requesterName(t: TimeOffRequest): string {

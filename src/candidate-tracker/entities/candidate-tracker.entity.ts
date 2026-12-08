@@ -94,6 +94,11 @@ export class CandidateTracker {
   @Column({ type: 'varchar', length: 160, nullable: true })
   email: string | null;
 
+  /** Fecha de nacimiento del candidato. Tipo `date` (YYYY-MM-DD, sin hora ni
+   * zona) -- mismo manejo que contactDate/nextFollowUpDate. */
+  @Column({ type: 'date', nullable: true, default: null })
+  birthDate: string | null;
+
   @Column({ type: 'varchar', length: 200, nullable: true })
   countryAddress: string | null;
 

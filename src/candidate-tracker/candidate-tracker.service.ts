@@ -29,7 +29,7 @@ const TRACKED_FIELDS: CandidateTrackerHistoryField[] = [
   'contactAttempt', 'recruiter', 'department', 'source',
   'position', 'location', 'typeOfStaff', 'employmentType', 'interviewType',
   'englishInterview', 'phoneNumber', 'email', 'interviewScheduledAt',
-  'interviewCompletedAt', 'contactDate', 'nextFollowUpDate', 'country', 'company', 'observations', 'interviewFeedback',
+  'interviewCompletedAt', 'contactDate', 'nextFollowUpDate', 'birthDate', 'country', 'company', 'observations', 'interviewFeedback',
   'contactAttemptNotes', 'workReferences',
   // Checklist de Screening -- iban sin trackear desde el arranque del
   // modulo (bug encontrado 2026-09-22 al revisar el log generalizado: la
@@ -138,6 +138,9 @@ export class CandidateTrackerService {
     }
     if (dto.nextFollowUpDate !== undefined) {
       entity.nextFollowUpDate = this.normalizeDateOnly(dto.nextFollowUpDate);
+    }
+    if (dto.birthDate !== undefined) {
+      entity.birthDate = this.normalizeDateOnly(dto.birthDate);
     }
     const saved = await this.repo.save(entity);
 
@@ -307,6 +310,9 @@ export class CandidateTrackerService {
     }
     if (patch.nextFollowUpDate !== undefined) {
       patch.nextFollowUpDate = this.normalizeDateOnly(patch.nextFollowUpDate);
+    }
+    if (patch.birthDate !== undefined) {
+      patch.birthDate = this.normalizeDateOnly(patch.birthDate);
     }
     this.repo.merge(item, patch);
     const saved = await this.repo.save(item);

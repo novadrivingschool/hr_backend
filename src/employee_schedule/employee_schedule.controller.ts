@@ -64,6 +64,14 @@ export class EmployeeScheduleController {
     return this.scheduleService.getEmployeesList();
   }
 
+  @Patch('events/extra-hours/:uuid/effective-date')
+  async setExtraHoursEffectiveDate(
+    @Param('uuid') uuid: string,
+    @Body() body: { effective_date: string | null },
+  ) {
+    return this.scheduleService.setEffectiveDateByUuidExtraHours(uuid, body?.effective_date ?? null);
+  }
+
   @Delete('events/extra-hours/:uuid')
   async deleteEventsByExtraHours(@Param('uuid') uuid: string) {
     return this.scheduleService.deleteEventsByUuidExtraHours(uuid);

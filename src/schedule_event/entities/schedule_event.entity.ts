@@ -63,6 +63,14 @@ export class ScheduleEvent {
   @Column({ type: 'uuid', nullable: true, default: null })
   uuid_extra_hours: string | null;
 
+  /**
+   * Solo Extra Hours: fecha en que se pagan (la define Accounting al marcar Processed).
+   * El evento sigue en `date` (cuando se trabajó); payroll/grid usan esta fecha para
+   * decidir el período de pago. NULL = se paga en `date`.
+   */
+  @Column({ type: 'date', nullable: true, default: null })
+  effective_date: string | null;
+
   /** Enlaza el evento de Absence con el Absence Request que lo originó. */
   @Column({ type: 'uuid', nullable: true, default: null })
   uuid_absence: string | null;

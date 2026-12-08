@@ -41,6 +41,7 @@ export type CandidateTrackerHistoryField =
   | 'interviewCompletedAt'
   | 'contactDate'
   | 'nextFollowUpDate'
+  | 'birthDate'
   | 'country'
   | 'company'
   | 'observations'

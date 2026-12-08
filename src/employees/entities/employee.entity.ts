@@ -304,6 +304,10 @@ export class Employee {
     @Column({ type: 'boolean', default: false, nullable: true }) ilurl: boolean;
     @Column({ type: 'boolean', default: false, nullable: true }) w9url: boolean;
     @Column({ type: 'boolean', default: false, nullable: true }) ssnurl: boolean;
+    // Documentos V-Outsourcing (columnas ya existentes en la BD; en Nova One contrato_ps/acuerdo_conf guardan texto)
+    @Column({ type: 'boolean', default: false, nullable: true }) w8benurl: boolean;
+    @Column({ type: 'varchar', nullable: true }) contrato_psurl: string;
+    @Column({ type: 'varchar', nullable: true }) acuerdo_confurl: string;
     @Column({ type: 'boolean', default: false, nullable: true }) job_offerurl: boolean;
 
     // ==========================================

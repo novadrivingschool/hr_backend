@@ -20,7 +20,6 @@ const EDITABLE_FIELDS: EditableSpec = {
     instructor: { type: 'string', required: true, max: 255 },
     status: { type: 'string', max: 100 },
     location: { type: 'string', max: 255 },
-    fee_applied: { type: 'number' },
     student_notes: { type: 'string' },
 }
 
@@ -60,9 +59,9 @@ export class InstructorPayrollService {
     }
 
     const colStudentName    = col(['student name'])
-    const colPhone          = col(['student phone number', 'phone', 'phone number'])
-    const colType           = col(['type'])
-    const colPackage        = col(['package'])
+    const colPhone          = col(['student cell', 'student phone number', 'phone', 'phone number'])
+    const colType           = col(['btw product', 'type'])
+    const colPackage        = col(['service (package)', 'package'])
     const colDate           = col(['date of btw', 'date'])
     const colStartTime      = col(['btw start time', 'start time'])
     const colEndTime        = col(['btw end time', 'end time'])
@@ -70,7 +69,6 @@ export class InstructorPayrollService {
     const colInstructor     = col(['instructor'])
     const colStatus         = col(['status'])
     const colLocation       = col(['location'])
-    const colFee            = col(['fee applied', 'fee'])
     const colNotes          = col(['student notes', 'notes'])
 
     if (!colStudentName || !colDate || !colInstructor) {
@@ -161,7 +159,6 @@ export class InstructorPayrollService {
         instructor,
         status:               getCellValue(row, colStatus) || null,
         location:             getCellValue(row, colLocation) || null,
-        fee_applied:          parseNumber(getCellValue(row, colFee)),
         student_notes:        getCellValue(row, colNotes) || null,
       })
     }

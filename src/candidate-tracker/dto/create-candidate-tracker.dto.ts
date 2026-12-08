@@ -202,6 +202,13 @@ export class CreateCandidateTrackerDto {
   @IsOptional()
   @IsString()
   @Matches(/^$|^\d{4}-\d{2}-\d{2}$/, {
+    message: 'birthDate debe tener el formato YYYY-MM-DD',
+  })
+  birthDate?: string | null;
+
+  @IsOptional()
+  @IsString()
+  @Matches(/^$|^\d{4}-\d{2}-\d{2}$/, {
     message: 'interviewCompletedAt debe tener el formato YYYY-MM-DD',
   })
   interviewCompletedAt?: string | null;

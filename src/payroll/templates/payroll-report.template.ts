@@ -661,7 +661,9 @@ export function buildSingleEmployeeHtml(
                       <tbody>
                         ${extraHoursDetails.map((d: any) => `
                           <tr>
-                            <td>${esc(d?.date)}</td>
+                            <td>${esc(d?.date)}${d?.from_other_period
+                          ? `<br><span style="color:#E65100;font-size:9px;font-weight:600">&#9888; Other payroll &rarr; paid here (Eff. ${esc(d?.effective_date)})</span>`
+                          : (d?.effective_date ? `<br><span style="color:#2E7D32;font-size:9px">Worked this period &middot; Eff. ${esc(d?.effective_date)}</span>` : '')}</td>
                             <td>${esc(d?.start || '—')}</td>
                             <td>${esc(d?.end || '—')}</td>
                             <td class="text-right">${fmtHours(d?.total_hours)}</td>

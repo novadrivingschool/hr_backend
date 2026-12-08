@@ -17,7 +17,6 @@ const EDITABLE_FIELDS: EditableSpec = {
     session_end_time: { type: 'string', max: 20 },
     location: { type: 'string' },
     session_number: { type: 'string' },
-    cr_status: { type: 'string' },
     number_of_hours: { type: 'number' },
 }
 
@@ -53,19 +52,18 @@ export class TeacherPayrollService {
       return null
     }
 
-    const colTeacher    = col(['teacher'])
-    const colCrNum      = col(['cr #', 'cr#', 'cr number'])
+    const colTeacher    = col(['instructor', 'teacher'])
+    const colCrNum      = col(['class', 'cr #', 'cr#', 'cr number'])
     const colCrProduct  = col(['type of cr product', 'cr product'])
     const colDate       = col(['session date', 'date'])
     const colStartTime  = col(['session start time', 'start time'])
     const colEndTime    = col(['session end time', 'end time'])
     const colLocation   = col(['location'])
-    const colSessionNum = col(['session #', 'session number'])
-    const colStatus     = col(['cr status', 'status'])
-    const colHours      = col(['number of hours', 'hours'])
+    const colSessionNum = col(['session no', 'session #', 'session number'])
+    const colHours      = col(['duration', 'number of hours', 'hours'])
 
     if (!colTeacher || !colDate) {
-      throw new BadRequestException('Columnas requeridas no encontradas: Teacher, Session Date')
+      throw new BadRequestException('Columnas requeridas no encontradas: Instructor, Session Date')
     }
 
     const EXCEL_ZERO_DATE = '1899-12-30'
@@ -159,7 +157,6 @@ export class TeacherPayrollService {
         session_end_time:   getCellTimeValue(row, colEndTime) || null,
         location:           getCellValue(row, colLocation) || null,
         session_number:     getCellValue(row, colSessionNum) || null,
-        cr_status:          getCellValue(row, colStatus) || null,
         number_of_hours:    parseNumber(getCellValue(row, colHours)),
       })
     }

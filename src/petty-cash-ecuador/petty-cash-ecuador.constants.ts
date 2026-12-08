@@ -16,6 +16,7 @@ export const VOUCHER_TYPES = [
   'SCREENSHOT',
   'SALES_NOTE',
   'INTERNAL_VOUCHER',
+  'BANK_VOUCHER', // 2026-12-07 Javier: Comprobante banco
   'NO_VOUCHER',
 ] as const;
 export type VoucherType = (typeof VOUCHER_TYPES)[number];
@@ -27,6 +28,7 @@ export const VOUCHER_TYPE_LABELS: Record<VoucherType, string> = {
   SCREENSHOT: 'Captura de pantalla',
   SALES_NOTE: 'Nota de Venta',
   INTERNAL_VOUCHER: 'Comprobante Interno',
+  BANK_VOUCHER: 'Comprobante banco',
   NO_VOUCHER: 'Sin comprobante',
 };
 
