@@ -56,6 +56,10 @@ export class PettyCashEcuadorEntry {
   @Column({ type: 'varchar', length: 50, nullable: true, default: null })
   voucher_number: string | null;
 
+  // 2026-12-09 Javier: Zoho Registration No. (opcional)
+  @Column({ type: 'varchar', length: 50, nullable: true, default: null })
+  zoho_registration_number: string | null;
+
   /** Keys de S3 (`petty-cash-ecuador/<entryId>/<uuid>.<ext>`), máx 5. */
   @Column('jsonb', { default: () => "'[]'" })
   attachments: string[];

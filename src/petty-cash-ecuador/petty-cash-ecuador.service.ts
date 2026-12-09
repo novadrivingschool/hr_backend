@@ -72,6 +72,7 @@ export interface ImportPreviewRow {
   debit: number;
   voucher_type: VoucherType | null;
   voucher_number: string | null;
+  zoho_registration_number: string | null; // 2026-12-09 Javier: Zoho Registration No. (opcional)
   excel_balance: number | null;
   computed_balance: number | null;
   errors: string[];
@@ -98,7 +99,7 @@ const UNIQUE_VOUCHER_TYPES: VoucherType[] = ['INVOICE'];
 
 const ENTRY_SELECT = `
   id, to_char(entry_date, 'YYYY-MM-DD') AS entry_date_text, entry_date AS _d, seq, detail, credit, debit,
-  voucher_type, voucher_number, attachments, status, voided_at, voided_by, void_reason, source,
+  voucher_type, voucher_number, zoho_registration_number, attachments, status, voided_at, voided_by, void_reason, source,
   import_batch_id, created_by, "createdAt", "updatedAt", balance,
   -- 2026-11-18 Javier: saldo calculado (Credit suma, Debit resta) en orden cronologico; las anuladas no cuentan.
   CASE WHEN status = 'ACTIVE' THEN
@@ -131,6 +132,7 @@ export class PettyCashEcuadorService {
           balance: dto.balance ?? null,
           voucher_type,
           voucher_number,
+          zoho_registration_number: this.cleanNumber(dto.zoho_registration_number),
           attachments: [],
           status: 'ACTIVE',
           source: 'MANUAL',
@@ -183,6 +185,10 @@ export class PettyCashEcuadorService {
         voucher_type: (dto.voucher_type !== undefined ? dto.voucher_type || null : entry.voucher_type) as VoucherType | null,
         voucher_number:
           dto.voucher_number !== undefined ? this.cleanNumber(dto.voucher_number) : entry.voucher_number,
+        zoho_registration_number:
+          dto.zoho_registration_number !== undefined
+            ? this.cleanNumber(dto.zoho_registration_number)
+            : entry.zoho_registration_number,
         credit: dto.credit !== undefined ? dto.credit : entry.credit,
         debit: dto.debit !== undefined ? dto.debit : entry.debit,
         balance: dto.balance !== undefined ? dto.balance : entry.balance,
@@ -309,6 +315,7 @@ export class PettyCashEcuadorService {
           balance: r.excel_balance,
           voucher_type: r.voucher_type,
           voucher_number: r.voucher_number,
+          zoho_registration_number: r.zoho_registration_number,
           attachments: [] as string[],
           status: 'ACTIVE' as const,
           source: 'IMPORT' as const,
@@ -333,6 +340,7 @@ export class PettyCashEcuadorService {
             balance: values[i].balance,
             voucher_type: values[i].voucher_type,
             voucher_number: values[i].voucher_number,
+            zoho_registration_number: values[i].zoho_registration_number,
             attachments: [] as string[],
             status: 'ACTIVE',
             source: 'IMPORT',
@@ -384,6 +392,7 @@ export class PettyCashEcuadorService {
         e.credit || null,
         e.debit || null,
         e.balance,
+        e.zoho_registration_number ?? '',
       ]);
       row.getCell(1).numFmt = 'dd-mmm-yyyy';
       [5, 6, 7].forEach((c) => (row.getCell(c).numFmt = '"$"#,##0.00'));
@@ -440,7 +449,7 @@ export class PettyCashEcuadorService {
     if (opts.to) add('_d <= CAST(? AS date)', opts.to);
     if (opts.voucherType) add('voucher_type = ?', opts.voucherType);
     if (opts.search?.trim()) {
-      add('(detail ILIKE ? OR voucher_number ILIKE ?)', `%${this.escapeLike(opts.search.trim())}%`);
+      add('(detail ILIKE ? OR voucher_number ILIKE ? OR zoho_registration_number ILIKE ?)', `%${this.escapeLike(opts.search.trim())}%`);
     }
     const whereSql = where.length ? `WHERE ${where.join(' AND ')}` : '';
     const dir = opts.order === 'desc' ? 'DESC' : 'ASC';
@@ -465,6 +474,7 @@ export class PettyCashEcuadorService {
       debit: Number(r.debit),
       voucher_type: r.voucher_type,
       voucher_number: r.voucher_number,
+      zoho_registration_number: r.zoho_registration_number ?? null,
       attachments: r.attachments ?? [],
       status: r.status,
       voided_at: r.voided_at,
@@ -614,6 +624,7 @@ export class PettyCashEcuadorService {
         debit: p.debit,
         voucher_type: p.voucher_type,
         voucher_number: p.voucher_number,
+        zoho_registration_number: p.zoho_registration_number,
         excel_balance: p.excel_balance,
         computed_balance: computed,
         errors,
@@ -636,6 +647,7 @@ export class PettyCashEcuadorService {
       { header: 'DEPÓSITO', key: 'credito', width: 16 },
       { header: 'GASTO', key: 'debito', width: 16 },
       { header: 'SALDO', key: 'saldo', width: 16 },
+      { header: 'N° REGISTRO ZOHO', key: 'zoho', width: 22 }, // 2026-12-09 Javier
     ];
     const head = ws.getRow(1);
     head.height = 22;
@@ -700,6 +712,7 @@ export class PettyCashEcuadorService {
       balance: e.balance,
       voucher_type: e.voucher_type,
       voucher_number: e.voucher_number,
+      zoho_registration_number: e.zoho_registration_number,
       attachments: e.attachments,
       status: e.status,
       source: e.source,

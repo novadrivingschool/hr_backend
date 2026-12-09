@@ -64,6 +64,13 @@ export class CreatePettyCashEcuadorEntryDto {
   @IsString()
   @MaxLength(50)
   voucher_number?: string | null;
+
+  // 2026-12-09 Javier: Zoho Registration No. (opcional)
+  @IsOptional()
+  @Transform(trim)
+  @IsString()
+  @MaxLength(50)
+  zoho_registration_number?: string | null;
 }
 
 export class UpdatePettyCashEcuadorEntryDto {
@@ -113,6 +120,13 @@ export class UpdatePettyCashEcuadorEntryDto {
   @IsString()
   @MaxLength(50)
   voucher_number?: string | null;
+
+  // 2026-12-09 Javier: Zoho Registration No. (opcional)
+  @IsOptional()
+  @Transform(trim)
+  @IsString()
+  @MaxLength(50)
+  zoho_registration_number?: string | null;
 
   /** Lista COMPLETA de keys de S3 (máx 5). */
   @IsOptional()

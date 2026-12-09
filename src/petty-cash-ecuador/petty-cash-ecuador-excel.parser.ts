@@ -22,6 +22,7 @@ export interface ParsedImportRow {
   debit: number;
   voucher_type: VoucherType | null;
   voucher_number: string | null;
+  zoho_registration_number: string | null; // 2026-12-09 Javier: Zoho Registration No. (opcional)
   excel_balance: number | null;
   errors: string[];
   warnings: string[];
@@ -147,7 +148,7 @@ export function inferVoucher(_detail: string, _isCredit: boolean): { type: Vouch
 
 // ── Lectura del workbook ──────────────────────────────────────────────────────
 
-type ColKey = 'fecha' | 'detalle' | 'credito' | 'debito' | 'saldo' | 'tipo' | 'numero';
+type ColKey = 'fecha' | 'detalle' | 'credito' | 'debito' | 'saldo' | 'tipo' | 'numero' | 'zoho';
 
 function mapHeader(norm: string): ColKey | null {
   if (norm === 'fecha') return 'fecha';
@@ -156,6 +157,7 @@ function mapHeader(norm: string): ColKey | null {
   if (norm === 'debito' || norm === 'gasto') return 'debito'; // 2026-11-19 Javier: GASTO es el termino nuevo; DEBITO se sigue aceptando
   if (norm === 'saldo') return 'saldo';
   if (/^tipo\b/.test(norm)) return 'tipo';
+  if (/zoho/.test(norm)) return 'zoho'; // 2026-12-09 Javier
   if (/comprobante/.test(norm) && /^(n|no|num|numero|nro)\b/.test(norm)) return 'numero';
   return null;
 }
@@ -219,8 +221,9 @@ export async function parseWorkbookBuffer(buffer: Buffer): Promise<ParsedWorkboo
     const rawBalance = get('saldo');
     const rawType = get('tipo');
     const rawNumber = get('numero');
+    const rawZoho = get('zoho');
 
-    const isEmpty = [rawDate, rawDetail, rawCredit, rawDebit, rawBalance, rawType, rawNumber].every(
+    const isEmpty = [rawDate, rawDetail, rawCredit, rawDebit, rawBalance, rawType, rawNumber, rawZoho].every(
       (v) => v === null || String(v).trim() === '',
     );
     if (isEmpty) continue;
@@ -281,6 +284,7 @@ export async function parseWorkbookBuffer(buffer: Buffer): Promise<ParsedWorkboo
       debit: d,
       voucher_type,
       voucher_number,
+      zoho_registration_number: rawZoho !== null && String(rawZoho).trim() !== '' ? String(rawZoho).trim().slice(0, 50) : null,
       excel_balance: balance === null || Number.isNaN(balance) ? null : balance,
       errors,
       warnings,
