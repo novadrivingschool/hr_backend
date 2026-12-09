@@ -64,6 +64,9 @@ type ChildBucket = {
   segment_period_end: string
   segment_id: number | null // id del tramo de danubenet_history que ancla este hijo (null = orphan, sin tramo)
   btw_count: number; btw_hours: number; btw_pay: number; btw_by_rate: Record<string, RateBucket>
+  // BTW de tipo Stick Shift / Class C (se separan por el texto de BTW Product y se pagan con ss_rate / class_c_rate)
+  bss_count: number; bss_hours: number; bss_pay: number; bss_by_rate: Record<string, RateBucket>
+  bcc_count: number; bcc_hours: number; bcc_pay: number; bcc_by_rate: Record<string, RateBucket>
   tp_count: number; tp_hours: number; tp_pay: number; tp_by_rate: Record<string, RateBucket>
   ns_count: number; ns_hours: number; ns_pay: number; ns_by_rate: Record<string, RateBucket>
   as: Record<string, AsBucket>
@@ -125,6 +128,8 @@ export class IpSummaryService {
       segment_period_end: date,
       segment_id: segmentId,
       btw_count: 0, btw_hours: 0, btw_pay: 0, btw_by_rate: {},
+      bss_count: 0, bss_hours: 0, bss_pay: 0, bss_by_rate: {},
+      bcc_count: 0, bcc_hours: 0, bcc_pay: 0, bcc_by_rate: {},
       tp_count: 0, tp_hours: 0, tp_pay: 0, tp_by_rate: {},
       ns_count: 0, ns_hours: 0, ns_pay: 0, ns_by_rate: {},
       as: Object.fromEntries(AS_TYPES.map((t) => [t.key, { count: 0, hours: 0, pay: 0, by_rate: {} }])),
@@ -203,9 +208,12 @@ export class IpSummaryService {
     return { start, end }
   }
 
-  async buildExcel(start_date: string, end_date: string, ratesToken?: string): Promise<Buffer> {
+  async buildExcel(start_date: string, end_date: string, ratesToken?: string, search?: string): Promise<Buffer> {
     const orphanDetail: any[] = []
-    const rows = await this.buildSummaryRows(start_date, end_date, ratesToken, orphanDetail)
+    let rows = await this.buildSummaryRows(start_date, end_date, ratesToken, orphanDetail)
+    // Mismo filtro que el buscador de pantalla (por DanubeNet Name)
+    const q = String(search || '').trim().toLowerCase()
+    if (q) rows = rows.filter((r: any) => String(r.instructor_name || '').toLowerCase().includes(q))
     return buildIpSummaryExcel(rows, AS_TYPES, orphanDetail)
   }
 
@@ -405,14 +413,27 @@ export class IpSummaryService {
         orphanDetailOut?.push({ type: 'BTW', danubenet_name: r.instructor, date: r.date_of_btw, status: r.status || '', hours: num(r.number_of_hours) })
       }
       if (!isComplete) continue
-      const period = r.employee_number ? this.findPeriod(periodsByField.btw_rate[r.employee_number], r.date_of_btw) : undefined
+      // BTW Product (campo `type`): "Stick shift", "Stickshift Trainer", "Class C RT", "Class C 2-Hr BTW"…
+      // son datos independientes del BTW normal → su propia sección y su propio rate.
+      const btwText = String(r.type || '')
+      const kind: 'SS' | 'CC' | 'BTW' = /stick\s*shift/i.test(btwText) ? 'SS' : (/class\s*c\b/i.test(btwText) ? 'CC' : 'BTW')
+      const rateField = kind === 'SS' ? 'ss_rate' : kind === 'CC' ? 'class_c_rate' : 'btw_rate'
+      const period = r.employee_number ? this.findPeriod(periodsByField[rateField]?.[r.employee_number], r.date_of_btw) : undefined
       const hours = num(r.number_of_hours)
       const pay = hours * (period?.rate ?? 0)
       const child = getChild(r.employee_number, r.instructor, r.__seg, r.date_of_btw)
-      child.btw_count++
-      child.btw_hours += hours
-      child.btw_pay += pay
-      this.addRateBucket(child.btw_by_rate, period, hours, pay)
+      if (kind === 'SS') {
+        child.bss_count++; child.bss_hours += hours; child.bss_pay += pay
+        this.addRateBucket(child.bss_by_rate, period, hours, pay)
+      } else if (kind === 'CC') {
+        child.bcc_count++; child.bcc_hours += hours; child.bcc_pay += pay
+        this.addRateBucket(child.bcc_by_rate, period, hours, pay)
+      } else {
+        child.btw_count++
+        child.btw_hours += hours
+        child.btw_pay += pay
+        this.addRateBucket(child.btw_by_rate, period, hours, pay)
+      }
     }
 
     // Teacher (CR)
@@ -497,7 +518,9 @@ export class IpSummaryService {
         if (asBreakdown.length > 1) asFields[`as_${t.key}_rate_breakdown`] = asBreakdown
         asTotalPay += b.pay
       }
-      const total_pay = c.btw_pay + c.tp_pay + asTotalPay + c.ns_pay
+      const total_pay = c.btw_pay + c.bss_pay + c.bcc_pay + c.tp_pay + asTotalPay + c.ns_pay
+      const bssBreakdown = toBreakdown(c.bss_by_rate)
+      const bccBreakdown = toBreakdown(c.bcc_by_rate)
       const btwBreakdown = toBreakdown(c.btw_by_rate)
       const tpBreakdown = toBreakdown(c.tp_by_rate)
       const nsBreakdown = toBreakdown(c.ns_by_rate)
@@ -555,6 +578,14 @@ export class IpSummaryService {
         // El frontend debe preferir esto sobre btw_rate (que sería un
         // promedio engañoso) cuando esté presente.
         btw_rate_breakdown: btwBreakdown.length > 1 ? btwBreakdown : undefined,
+        btw_ss_count: c.bss_count, btw_ss_hours: c.bss_hours,
+        btw_ss_rate: c.bss_hours > 0 ? c.bss_pay / c.bss_hours : null,
+        btw_ss_pay: c.bss_count ? c.bss_pay : null,
+        btw_ss_rate_breakdown: bssBreakdown.length > 1 ? bssBreakdown : undefined,
+        btw_cc_count: c.bcc_count, btw_cc_hours: c.bcc_hours,
+        btw_cc_rate: c.bcc_hours > 0 ? c.bcc_pay / c.bcc_hours : null,
+        btw_cc_pay: c.bcc_count ? c.bcc_pay : null,
+        btw_cc_rate_breakdown: bccBreakdown.length > 1 ? bccBreakdown : undefined,
         tp_count: c.tp_count, tp_hours: c.tp_hours,
         cr_rate: c.tp_hours > 0 ? c.tp_pay / c.tp_hours : null,
         tp_pay: c.tp_count ? c.tp_pay : null,

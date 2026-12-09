@@ -33,7 +33,7 @@ export class InstructorPayrollService {
 
   // ── Upload & upsert ────────────────────────────────────────────────────────
 
-  async uploadExcel(buffer: Buffer, onProgress?: (p: Partial<UploadProgress>) => void, corrections?: UploadCorrection[], onlyRows?: number[]): Promise<{ validation?: UploadValidationInfo; inserted: number; updated: number; skipped: number; duplicates_in_file: number }> {
+  async uploadExcel(buffer: Buffer, onProgress?: (p: Partial<UploadProgress>) => void, corrections?: UploadCorrection[], onlyRows?: number[]): Promise<{ validation?: UploadValidationInfo; inserted: number; updated: number; skipped: number; skipped_assignments: number; duplicates_in_file: number }> {
     onProgress?.({ phase: 'parsing' })
     const workbook = new ExcelJS.Workbook()
     await workbook.xlsx.load(buffer)
@@ -127,6 +127,9 @@ export class InstructorPayrollService {
     // ── 1. Parse ALL rows in memory (zero DB calls) ──────────────────────────
     const payloads: Partial<InstructorPayroll>[] = []
     let skipped = 0
+    // Filas de "Assignments" (Student Name tipo "Fleet5  Assignments", "HR  Assignments3"): no son BTW de
+    // instructor, tienen su propio reporte → se descartan sin guardarlas ni marcarlas como error.
+    let skippedAssignments = 0
     const validator = new UploadValidator()
 
     for (let i = 2; i <= sheet.rowCount; i++) {
@@ -137,6 +140,7 @@ export class InstructorPayrollService {
       const instructor  = getCellValue(row, colInstructor).trim()
 
       if (!studentName && !rawDate && !instructor) continue // fila vacía, no contar
+      if (/assignments/i.test(studentName)) { skippedAssignments++; continue }
       // Celda con fecha real de Excel → getCellValue ya devolvió ISO; texto → solo MM/DD/YYYY.
       const dateCellValue = colDate ? row.getCell(colDate).value : null
       const dateOfBtw = dateCellValue instanceof Date ? rawDate : parseDate(rawDate)
@@ -165,7 +169,7 @@ export class InstructorPayrollService {
 
     const validation = validator.result() // filas con error: NO se importan, se devuelven al front
 
-    if (payloads.length === 0) return { inserted: 0, updated: 0, skipped, duplicates_in_file: 0, validation }
+    if (payloads.length === 0) return { inserted: 0, updated: 0, skipped, skipped_assignments: skippedAssignments, duplicates_in_file: 0, validation }
 
     // ── 2. Composite key helper ──────────────────────────────────────────────
     const rowKey = (s: string, d: string, t: string | null | undefined, ins: string, st: string | null | undefined) =>
@@ -231,7 +235,7 @@ export class InstructorPayrollService {
       onProgress?.({ done: savedCount })
     }
 
-    return { inserted: toInsert.length, updated: toUpdate.length, skipped, duplicates_in_file, validation }
+    return { inserted: toInsert.length, updated: toUpdate.length, skipped, skipped_assignments: skippedAssignments, duplicates_in_file, validation }
   }
 
   // ── Query ──────────────────────────────────────────────────────────────────
