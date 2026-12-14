@@ -48,6 +48,7 @@ import { Absence } from 'src/absence/entities/absence.entity';
 import { LeaveOfAbsence } from 'src/leave_of_absence/entities/leave-of-absence.entity';
 import { LoaSubtaskTemplate } from 'src/leave_of_absence/entities/loa-subtask-template.entity';
 import { ScheduleAuditLog } from 'src/schedule_audit/schedule-audit-log.entity';
+import { PayrollProcessed } from 'src/payroll-processed/entities/payroll-processed.entity';
 import { HrWhatsappUpdate } from 'src/hr-whatsapp-updates/entities/hr-whatsapp-update.entity';
 import { HrWhatsappUpdateStatusHistory } from 'src/hr-whatsapp-updates/entities/hr-whatsapp-update-status-history.entity';
 import { HrWhatsappUpdateComment } from 'src/hr-whatsapp-updates/entities/hr-whatsapp-update-comment.entity';
@@ -123,6 +124,7 @@ export const AppDataSource = new DataSource({
     LeaveOfAbsence,
     LoaSubtaskTemplate,
     ScheduleAuditLog,
+    PayrollProcessed,
   ],
   migrations: [path.join(__dirname, 'src/migrations/*.{ts,js}')],
   synchronize: false,

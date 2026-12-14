@@ -50,6 +50,7 @@ import { NoShowPayrollModule } from './no-show-payroll/no-show-payroll.module';
 import { AssignmentRateTypesModule } from './assignment-rate-types/assignment-rate-types.module';
 import { IpSummaryModule } from './ip-summary/ip-summary.module';
 import { HrsAutorizadasModule } from './hrs-autorizadas/hrs-autorizadas.module';
+import { PayrollProcessedModule } from './payroll-processed/payroll-processed.module';
 import { AbsenceModule } from './absence/absence.module';
 import { DanubenetHistoryModule } from './danubenet-history/danubenet-history.module';
 import { HrWhatsappUpdatesModule } from './hr-whatsapp-updates/hr-whatsapp-updates.module';
@@ -177,6 +178,7 @@ dotenv.config();
     AssignmentRateTypesModule,
     IpSummaryModule,
     HrsAutorizadasModule,
+    PayrollProcessedModule,
     DanubenetHistoryModule,
     HrWhatsappUpdatesModule,
     LeaveOfAbsenceModule,
