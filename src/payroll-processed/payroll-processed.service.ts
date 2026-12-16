@@ -26,6 +26,13 @@ export interface ProcessPayrollInput {
   pdf_base64?: string;
   /** Nombre completo del empleado según la fuente (requerido para resolver V-Out → Nova). */
   employee_name?: string;
+  /**
+   * Solo NOVA/VOUT: employee_number (de Nova One) del mismo empleado en Instructor/Teacher.
+   * Si viene, el PDF es el combinado y se marca TAMBIÉN el payroll de INSTRUCTOR (mismo rango).
+   */
+  instructor_employee_number?: string;
+  /** Monto bruto que el empleado debe facturar por este payroll (antes de advanced/deducciones). */
+  invoice_amount?: number;
 }
 
 export type LinkStatus = 'linked' | 'not_found' | 'ambiguous' | 'no_name';
@@ -134,11 +141,22 @@ export class PayrollProcessedService {
     // Falla antes de tocar la BD si la llave no está configurada.
     const encrypted = encryptSnapshot(pdf, `${company}|${emp}|${start}|${end}`);
     const link = await this.resolveLink(company, emp, input.employee_name);
+    const instrEmp = company === 'INSTRUCTOR' ? '' : String(input.instructor_employee_number ?? '').trim();
+    let invoiceAmount: number | null = null;
+    if (input.invoice_amount != null) {
+      const n = Number(input.invoice_amount);
+      if (!Number.isFinite(n) || n < 0 || n > 10_000_000) throw new BadRequestException('invoice_amount inválido');
+      invoiceAmount = Math.round(n * 100) / 100;
+    }
 
     // Transacción + advisory lock por empleado/empresa: evita que dos usuarios
     // procesen rangos solapados a la vez (check-then-insert sin carrera).
     return this.dataSource.transaction(async (em) => {
       await em.query('SELECT pg_advisory_xact_lock(hashtext($1))', [`payroll_processed:${company}:${emp}`]);
+      if (instrEmp) {
+        // Orden fijo de locks (principal → INSTRUCTOR) para evitar deadlocks entre usuarios.
+        await em.query('SELECT pg_advisory_xact_lock(hashtext($1))', [`payroll_processed:INSTRUCTOR:${instrEmp}`]);
+      }
 
       const overlap = await em
         .getRepository(PayrollProcessed)
@@ -157,6 +175,24 @@ export class PayrollProcessedService {
         });
       }
 
+      if (instrEmp) {
+        const instrOverlap = await em
+          .getRepository(PayrollProcessed)
+          .createQueryBuilder('p')
+          .where("p.company = 'INSTRUCTOR' AND p.employee_number = :ie", { ie: instrEmp })
+          .andWhere('p.reverted_at IS NULL')
+          .andWhere('p.start_date <= :end AND p.end_date >= :start', { start, end })
+          .getOne();
+        if (instrOverlap) {
+          throw new ConflictException({
+            statusCode: 409,
+            error: 'PAYROLL_OVERLAP',
+            message: `Instructor/Teacher ya tiene un payroll procesado (${instrOverlap.start_date} → ${instrOverlap.end_date}) que se solapa con ${start} → ${end}. Revíertelo primero.`,
+            overlap: instrOverlap,
+          });
+        }
+      }
+
       const repo = em.getRepository(PayrollProcessed);
       const saved = await repo.save(
         repo.create({
@@ -169,11 +205,33 @@ export class PayrollProcessedService {
           pdf_encrypted: encrypted,
           employee_name: String(input.employee_name ?? '').trim().slice(0, 200) || null,
           linked_employee_number: link.linked,
+          invoice_amount: invoiceAmount,
         }),
       );
+      let paired = false;
+      if (instrEmp) {
+        // Compañero INSTRUCTOR: sin PDF (el combinado vive en el principal) y enlazado por paired_id.
+        const companion = await repo.save(
+          repo.create({
+            company: 'INSTRUCTOR',
+            employee_number: instrEmp,
+            start_date: start,
+            end_date: end,
+            processed_by_employee_number: String(user?.employee_number ?? ''),
+            processed_by_name: this.fullName(user),
+            pdf_encrypted: null,
+            employee_name: null,
+            linked_employee_number: instrEmp,
+            paired_id: saved.id,
+          }),
+        );
+        saved.paired_id = companion.id;
+        await repo.update({ id: saved.id }, { paired_id: companion.id });
+        paired = true;
+      }
       // Nunca devolver el blob cifrado al cliente.
       const { pdf_encrypted: _omit, ...safe } = saved;
-      return { ...safe, link_status: link.status };
+      return { ...safe, link_status: link.status, paired };
     });
   }
 
@@ -185,12 +243,20 @@ export class PayrollProcessedService {
     if (!row) throw new NotFoundException('Registro de payroll procesado no encontrado');
     if (row.reverted_at) throw new ConflictException('Este payroll ya había sido revertido');
 
-    row.reverted_at = new Date();
-    row.reverted_by_employee_number = String(user?.employee_number ?? '');
-    row.reverted_by_name = this.fullName(user);
-    row.revert_reason = why;
-    row.pdf_encrypted = null; // el empleado deja de verlo y no se retiene el PDF
-    return this.repo.save(row);
+    // Si es un payroll combinado, se revierte también su pareja (siempre sincronizados).
+    const pair = row.paired_id ? await this.repo.findOne({ where: { id: row.paired_id } }) : null;
+    const apply = (r: PayrollProcessed) => {
+      r.reverted_at = new Date();
+      r.reverted_by_employee_number = String(user?.employee_number ?? '');
+      r.reverted_by_name = this.fullName(user);
+      r.revert_reason = why;
+      r.pdf_encrypted = null; // el empleado deja de verlo y no se retiene el PDF
+      return r;
+    };
+    const toSave = [apply(row)];
+    if (pair && !pair.reverted_at) toSave.push(apply(pair));
+    const saved = await this.repo.save(toSave);
+    return saved[0];
   }
 
   // ── My Payroll (empleado autenticado, solo lo suyo) ──────────────────────
@@ -200,7 +266,10 @@ export class PayrollProcessedService {
     if (!emp) return [];
     return this.repo
       .createQueryBuilder('p')
-      .select(['p.id', 'p.company', 'p.start_date', 'p.end_date', 'p.processed_at'])
+      .select([
+        'p.id', 'p.company', 'p.start_date', 'p.end_date', 'p.processed_at',
+        'p.invoice_amount', 'p.invoice_file_name', 'p.invoice_mime', 'p.invoice_size', 'p.invoice_uploaded_at',
+      ])
       .where('p.linked_employee_number = :emp', { emp })
       .andWhere('p.reverted_at IS NULL')
       .andWhere('p.pdf_encrypted IS NOT NULL')

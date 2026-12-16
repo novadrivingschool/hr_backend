@@ -208,12 +208,15 @@ export class IpSummaryService {
     return { start, end }
   }
 
-  async buildExcel(start_date: string, end_date: string, ratesToken?: string, search?: string): Promise<Buffer> {
+  async buildExcel(start_date: string, end_date: string, ratesToken?: string, search?: string, employeeNumbers?: string): Promise<Buffer> {
     const orphanDetail: any[] = []
     let rows = await this.buildSummaryRows(start_date, end_date, ratesToken, orphanDetail)
     // Mismo filtro que el buscador de pantalla (por DanubeNet Name)
     const q = String(search || '').trim().toLowerCase()
     if (q) rows = rows.filter((r: any) => String(r.instructor_name || '').toLowerCase().includes(q))
+    // Filtro por lista de employee_number (p.ej. Insperity, que vive en nova-one-backend y se filtra en pantalla).
+    const nums = new Set(String(employeeNumbers || '').split(',').map((s) => s.trim()).filter(Boolean))
+    if (nums.size) rows = rows.filter((r: any) => nums.has(String(r.matched_employee_number ?? '')))
     return buildIpSummaryExcel(rows, AS_TYPES, orphanDetail)
   }
 
@@ -419,7 +422,9 @@ export class IpSummaryService {
       const kind: 'SS' | 'CC' | 'BTW' = /stick\s*shift/i.test(btwText) ? 'SS' : (/class\s*c\b/i.test(btwText) ? 'CC' : 'BTW')
       const rateField = kind === 'SS' ? 'ss_rate' : kind === 'CC' ? 'class_c_rate' : 'btw_rate'
       const period = r.employee_number ? this.findPeriod(periodsByField[rateField]?.[r.employee_number], r.date_of_btw) : undefined
-      const hours = num(r.number_of_hours)
+      // "Teen Road Test At Nova": si dura media hora cuenta (y se paga) como 1 hr
+      let hours = num(r.number_of_hours)
+      if (/teen\s+road\s+test/i.test(btwText) && hours === 0.5) hours = 1
       const pay = hours * (period?.rate ?? 0)
       const child = getChild(r.employee_number, r.instructor, r.__seg, r.date_of_btw)
       if (kind === 'SS') {
@@ -568,6 +573,9 @@ export class IpSummaryService {
         segment_period_end: unmatched ? null : c.segment_period_end,
         matched_employee_number: empNum,
         matched_full_name: emp ? `${emp.name || ''} ${emp.last_name || ''}`.trim() : empNum,
+        // Para pintar "Apellido, Nombre" en la tabla (matched_full_name se mantiene para PDF/Excel).
+        matched_first_name: emp ? String(emp.name || '').trim() : null,
+        matched_last_name: emp ? String(emp.last_name || '').trim() : null,
         unmatched, // true = no se encontró tramo en danubenet_history para este nombre/fecha — revisar el historial
         btw_count: c.btw_count, btw_hours: c.btw_hours,
         btw_rate: c.btw_hours > 0 ? c.btw_pay / c.btw_hours : null,
@@ -605,9 +613,10 @@ export class IpSummaryService {
     // Employee #/Nombre/Total cuando un empleado tiene 2+ hijos) y luego por
     // fecha de inicio del período de cada hijo.
     const employeeNumbers = Object.keys(parents).sort((a, b) => {
+      // Alfabético por Apellido y luego Nombre — el mismo orden en que se pinta "Apellido, Nombre".
       const na = `${empByNumber[a]?.last_name || ''} ${empByNumber[a]?.name || ''}`.trim() || a
       const nb = `${empByNumber[b]?.last_name || ''} ${empByNumber[b]?.name || ''}`.trim() || b
-      return na.localeCompare(nb)
+      return na.localeCompare(nb, undefined, { sensitivity: 'base' })
     })
 
     const rows: any[] = []

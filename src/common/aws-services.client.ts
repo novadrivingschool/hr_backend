@@ -56,3 +56,32 @@ export async function deleteCandidateTrackerS3File(candidateId: string, key: str
     timeout: 7000,
   });
 }
+
+/**
+ * Facturas de My Payroll — recurso dedicado `payroll-invoice/files` de aws_services_backend
+ * (PayrollInvoiceFilesModule). El microservicio valida que `key` pertenezca a `payrollId`.
+ */
+export async function deletePayrollInvoiceS3File(payrollId: string, key: string): Promise<void> {
+  await axios.delete(`${baseUrl()}/payroll-invoice/files`, {
+    params: { entryId: payrollId, key },
+    timeout: 7000,
+  });
+}
+
+/** URL firmada (5 min) para ver o descargar la factura. */
+export async function getPayrollInvoiceSignedUrl(
+  payrollId: string,
+  key: string,
+  opts: { download?: boolean; filename?: string } = {},
+): Promise<string> {
+  const { data } = await axios.get(`${baseUrl()}/payroll-invoice/files/signed-url`, {
+    params: {
+      entryId: payrollId,
+      key,
+      ...(opts.download ? { download: '1' } : {}),
+      ...(opts.filename ? { filename: opts.filename } : {}),
+    },
+    timeout: 7000,
+  });
+  return String(data?.url ?? '');
+}

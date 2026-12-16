@@ -29,3 +29,14 @@ ALTER TABLE "payroll_processed" ADD COLUMN IF NOT EXISTS "pdf_encrypted" bytea N
 ALTER TABLE "payroll_processed" ADD COLUMN IF NOT EXISTS "employee_name" character varying(200) NULL;
 ALTER TABLE "payroll_processed" ADD COLUMN IF NOT EXISTS "linked_employee_number" character varying(50) NULL;
 CREATE INDEX IF NOT EXISTS "idx_payroll_processed_linked" ON "payroll_processed" ("linked_employee_number");
+
+-- Payroll combinado Nova/V-Out + Instructor/Teacher (equivalente a 1793900000000-AddPairedToPayrollProcessed.ts)
+ALTER TABLE "payroll_processed" ADD COLUMN IF NOT EXISTS "paired_id" uuid NULL;
+
+-- Facturas de My Payroll (equivalente a 1794000000000-AddInvoiceToPayrollProcessed.ts)
+ALTER TABLE "payroll_processed" ADD COLUMN IF NOT EXISTS "invoice_amount" numeric(12,2) NULL;
+ALTER TABLE "payroll_processed" ADD COLUMN IF NOT EXISTS "invoice_s3_key" character varying(512) NULL;
+ALTER TABLE "payroll_processed" ADD COLUMN IF NOT EXISTS "invoice_file_name" character varying(255) NULL;
+ALTER TABLE "payroll_processed" ADD COLUMN IF NOT EXISTS "invoice_mime" character varying(100) NULL;
+ALTER TABLE "payroll_processed" ADD COLUMN IF NOT EXISTS "invoice_size" integer NULL;
+ALTER TABLE "payroll_processed" ADD COLUMN IF NOT EXISTS "invoice_uploaded_at" TIMESTAMP WITH TIME ZONE NULL;

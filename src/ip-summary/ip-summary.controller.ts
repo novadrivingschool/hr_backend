@@ -26,8 +26,9 @@ export class IpSummaryController {
     @Res() res: Response,
     @Headers('x-rates-token') ratesToken?: string,
     @Query('search') search?: string,
+    @Query('employee_numbers') employee_numbers?: string,
   ) {
-    const buffer = await this.service.buildExcel(start_date, end_date, ratesToken, search)
+    const buffer = await this.service.buildExcel(start_date, end_date, ratesToken, search, employee_numbers)
     res.setHeader(
       'Content-Type',
       'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',

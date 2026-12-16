@@ -66,4 +66,39 @@ export class PayrollProcessed {
   @Index('idx_payroll_processed_linked')
   @Column({ type: 'varchar', length: 50, nullable: true })
   linked_employee_number: string | null;
+
+  /**
+   * Payroll combinado (Nova/V-Out + Instructor/Teacher): al procesar se crean DOS registros
+   * enlazados entre sí. El de Nova/V-Out guarda el PDF combinado; el de INSTRUCTOR queda sin
+   * PDF (no aparece duplicado en My Payroll). Revertir uno revierte el otro.
+   */
+  @Column({ type: 'uuid', nullable: true })
+  paired_id: string | null;
+
+  /**
+   * Monto que el empleado debe FACTURAR por este payroll (bruto: antes de descontar advanced y
+   * demás deducciones). Se fija al procesar. NULL = payroll sin factura requerida (p. ej. anteriores
+   * a esta función o el registro "compañero" de un payroll combinado).
+   */
+  @Column({
+    type: 'numeric', precision: 12, scale: 2, nullable: true,
+    transformer: { to: (v?: number | null) => v, from: (v?: string | null) => (v == null ? null : Number(v)) },
+  })
+  invoice_amount: number | null;
+
+  /** Factura subida por el empleado (S3, aws_services_backend → payroll-invoice/files). */
+  @Column({ type: 'varchar', length: 512, nullable: true, select: false })
+  invoice_s3_key: string | null;
+
+  @Column({ type: 'varchar', length: 255, nullable: true })
+  invoice_file_name: string | null;
+
+  @Column({ type: 'varchar', length: 100, nullable: true })
+  invoice_mime: string | null;
+
+  @Column({ type: 'int', nullable: true })
+  invoice_size: number | null;
+
+  @Column({ type: 'timestamptz', nullable: true })
+  invoice_uploaded_at: Date | null;
 }
